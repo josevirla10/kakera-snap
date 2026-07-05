@@ -9,6 +9,7 @@ export interface Strings {
   savePng: string
   saving: string
   copy: string
+  paste: string
 
   // Status messages
   savedSuccessfully: string
@@ -16,6 +17,7 @@ export interface Strings {
   captureFailed: string
   saveFailed: string
   copyFailed: string
+  pasteFailed: string
 
   // Empty state
   emptyStateHint: string
@@ -26,12 +28,30 @@ export interface Strings {
   tabFullscreen: string
   tabRegion: string
   tabWindow: string
+  tabBlank: string
+  newCanvas: string
+
+  // New canvas modal
+  newCanvasTitle: string
+  newCanvasPreset: string
+  newCanvasClipboard: string
+  newCanvasCustom: string
+  newCanvasWidth: string
+  newCanvasHeight: string
+  newCanvasBackground: string
+  newCanvasWhite: string
+  newCanvasBlack: string
+  newCanvasTransparent: string
+  newCanvasCreate: string
+  newCanvasCancel: string
 
   // Tools
   toolMove: string
   toolSelect: string
+  toolCrop: string
   toolArrow: string
   toolRect: string
+  toolDraw: string
   toolText: string
   toolTextbox: string
   toolNumber: string
@@ -41,6 +61,17 @@ export interface Strings {
   zoomIn: string
   zoomOut: string
   zoomFit: string
+  cropApply: string
+  cropCancel: string
+  cropCopy: string
+  cropCut: string
+
+  // Layer order
+  layerSection: string
+  bringToFront: string
+  bringForward: string
+  sendBackward: string
+  sendToBack: string
 
   // Window picker
   windowPickerTitle: string
@@ -80,12 +111,14 @@ const en: Strings = {
   savePng: 'Save PNG',
   saving: 'Saving...',
   copy: 'Copy',
+  paste: 'Paste',
 
   savedSuccessfully: 'Saved successfully',
   copiedToClipboard: 'Copied to clipboard',
   captureFailed: 'Capture failed',
   saveFailed: 'Save failed',
   copyFailed: 'Copy failed',
+  pasteFailed: 'Paste failed',
 
   emptyStateHint: 'Click',
   emptyStateAction: 'Capture Screen',
@@ -94,11 +127,28 @@ const en: Strings = {
   tabFullscreen: 'Screen',
   tabRegion: 'Region',
   tabWindow: 'Window',
+  tabBlank: 'New',
+  newCanvas: 'New',
+
+  newCanvasTitle: 'New blank canvas',
+  newCanvasPreset: 'Preset',
+  newCanvasClipboard: 'Clipboard',
+  newCanvasCustom: 'Custom',
+  newCanvasWidth: 'Width',
+  newCanvasHeight: 'Height',
+  newCanvasBackground: 'Background color',
+  newCanvasWhite: 'White',
+  newCanvasBlack: 'Black',
+  newCanvasTransparent: 'Transparent',
+  newCanvasCreate: 'Create',
+  newCanvasCancel: 'Cancel',
 
   toolMove: 'Move',
   toolSelect: 'Select',
+  toolCrop: 'Crop',
   toolArrow: 'Arrow',
   toolRect: 'Rectangle',
+  toolDraw: 'Draw',
   toolText: 'Text',
   toolTextbox: 'Text Box',
   toolNumber: 'Number badge',
@@ -108,6 +158,16 @@ const en: Strings = {
   zoomIn: 'Zoom In',
   zoomOut: 'Zoom Out',
   zoomFit: 'Fit to Window',
+  cropApply: 'Apply crop (Enter)',
+  cropCancel: 'Cancel crop (Esc)',
+  cropCopy: 'Copy selection',
+  cropCut: 'Cut selection',
+
+  layerSection: 'Layer order',
+  bringToFront: 'Bring to front',
+  bringForward: 'Bring forward',
+  sendBackward: 'Send backward',
+  sendToBack: 'Send to back',
 
   windowPickerTitle: 'Select Window to Capture',
   windowPickerLoading: 'Loading windows...',

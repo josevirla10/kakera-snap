@@ -5,7 +5,7 @@ export interface ScreenshotData {
   capturedAt: Date
 }
 
-export type ToolType = 'move' | 'select' | 'arrow' | 'rect' | 'text' | 'textbox' | 'number' | 'blur' | 'zoom'
+export type ToolType = 'move' | 'select' | 'crop' | 'arrow' | 'rect' | 'draw' | 'text' | 'textbox' | 'number' | 'blur' | 'zoom'
 
 export interface ArrowAnnotation {
   id: string
@@ -75,7 +75,25 @@ export interface TextBoxAnnotation {
   text: string
 }
 
-export type Annotation = ArrowAnnotation | RectAnnotation | TextAnnotation | NumberAnnotation | BlurAnnotation | TextBoxAnnotation
+export interface DrawAnnotation {
+  id: string
+  type: 'draw'
+  color: string
+  strokeWidth: number
+  points: number[]
+}
+
+export interface ImageAnnotation {
+  id: string
+  type: 'image'
+  x: number
+  y: number
+  width: number
+  height: number
+  imageData: string
+}
+
+export type Annotation = ArrowAnnotation | RectAnnotation | TextAnnotation | NumberAnnotation | BlurAnnotation | TextBoxAnnotation | DrawAnnotation | ImageAnnotation
 
 export interface WindowInfo {
   id: number

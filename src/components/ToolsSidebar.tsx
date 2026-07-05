@@ -90,6 +90,12 @@ export function ToolsSidebar() {
           <svg viewBox="0 0 24 24" fill="currentColor"><path d="M5.5 3.21V20.8l4.5-4.5h6l-7-13.09z"/><path d="M14.35 16.29l2.07 4.5 1.79-.82-2.06-4.5h-1.8z" opacity=".7"/></svg>
         </ToolButton>
 
+        <ToolButton tool="crop" active={activeTool === 'crop'} onClick={() => setActiveTool('crop')} title={`${t.toolCrop} (C)`}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/>
+          </svg>
+        </ToolButton>
+
         <ToolButton tool="arrow" active={activeTool === 'arrow'} onClick={() => setActiveTool('arrow')} title={`${t.toolArrow} (A)`}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <line x1="5" y1="19" x2="19" y2="5"/><polyline points="9,5 19,5 19,15"/>
@@ -99,6 +105,12 @@ export function ToolsSidebar() {
         <ToolButton tool="rect" active={activeTool === 'rect'} onClick={() => setActiveTool('rect')} title={`${t.toolRect} (R)`}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
             <rect x="4" y="6" width="16" height="12" rx="1"/>
+          </svg>
+        </ToolButton>
+
+        <ToolButton tool="draw" active={activeTool === 'draw'} onClick={() => setActiveTool('draw')} title={`${t.toolDraw} (P)`}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M9.53 16.12a3 3 0 0 0-5.78 1.13 2.25 2.25 0 0 1-2.4 2.24 4.5 4.5 0 0 0 8.4-2.24c0-.4-.08-.78-.22-1.13Zm0 0a16 16 0 0 0 3.39-1.62m-5.04-.02a16 16 0 0 1 1.62-3.4m3.42 3.42a16 16 0 0 0 4.76-4.65l3.88-5.81a1.15 1.15 0 0 0-1.6-1.6l-5.81 3.88a16 16 0 0 0-4.65 4.76m3.42 3.42a6.78 6.78 0 0 0-3.42-3.42"/>
           </svg>
         </ToolButton>
 
@@ -144,7 +156,7 @@ export function ToolsSidebar() {
       <div className="sidebar-divider"/>
 
       {/* Stroke width (arrow + rect) */}
-      {(activeTool === 'arrow' || activeTool === 'rect' || activeTool === 'textbox' || selectedHasStroke) && (
+      {(activeTool === 'arrow' || activeTool === 'rect' || activeTool === 'textbox' || activeTool === 'draw' || selectedHasStroke) && (
         <>
           <div className="sidebar-section sidebar-strokes">
             {STROKE_WIDTHS.map((w) => (

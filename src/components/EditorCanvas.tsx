@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState, useCallback, type RefObject } from 'react'
 import {
   Stage, Layer, Image as KonvaImage,
-  Arrow, Rect, Text, Group, Circle,
+  Arrow, Rect, Text, Group, Circle, Line,
 } from 'react-konva'
 import type Konva from 'konva'
 import type { KonvaEventObject } from 'konva/lib/Node'
+import { invoke } from '@tauri-apps/api/core'
 import { useEditorStore } from '../store/editorStore'
 import { useLanguage } from '../context/LanguageContext'
-import type { Annotation, ArrowAnnotation, BlurAnnotation, NumberAnnotation, RectAnnotation, TextAnnotation, TextBoxAnnotation } from '../types'
+import type { Annotation, ArrowAnnotation, BlurAnnotation, DrawAnnotation, ImageAnnotation, NumberAnnotation, RectAnnotation, TextAnnotation, TextBoxAnnotation } from '../types'
 
 interface EditorCanvasProps {
   tabId: string
@@ -32,16 +33,50 @@ interface TextEditState {
   imageY: number
 }
 
+interface CropRect {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
 const BADGE_RADIUS = 16
 const ZOOM_STEP = 1.5
 
 function applyMoveDelta(ann: Annotation, dx: number, dy: number): Annotation {
   if (ann.type === 'arrow') return { ...ann, x1: ann.x1 + dx, y1: ann.y1 + dy, x2: ann.x2 + dx, y2: ann.y2 + dy }
+  if (ann.type === 'draw') return { ...ann, points: ann.points.map((v, i) => i % 2 === 0 ? v + dx : v + dy) }
   if (ann.type === 'rect') return { ...ann, x: ann.x + dx, y: ann.y + dy }
   if (ann.type === 'text') return { ...ann, x: ann.x + dx, y: ann.y + dy }
   if (ann.type === 'number') return { ...ann, x: ann.x + dx, y: ann.y + dy }
   if (ann.type === 'textbox') return { ...ann, x: ann.x + dx, y: ann.y + dy }
   return { ...ann, x: ann.x + dx, y: ann.y + dy }
+}
+
+function annotationBounds(ann: Annotation): { x: number; y: number; width: number; height: number } {
+  if (ann.type === 'arrow') {
+    return {
+      x: Math.min(ann.x1, ann.x2), y: Math.min(ann.y1, ann.y2),
+      width: Math.abs(ann.x2 - ann.x1), height: Math.abs(ann.y2 - ann.y1),
+    }
+  }
+  if (ann.type === 'draw') {
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity
+    for (let i = 0; i < ann.points.length; i += 2) {
+      const px = ann.points[i], py = ann.points[i + 1]
+      if (px < minX) minX = px
+      if (px > maxX) maxX = px
+      if (py < minY) minY = py
+      if (py > maxY) maxY = py
+    }
+    return { x: minX, y: minY, width: maxX - minX, height: maxY - minY }
+  }
+  if (ann.type === 'text' || ann.type === 'number') return { x: ann.x, y: ann.y, width: 1, height: 1 }
+  return { x: ann.x, y: ann.y, width: ann.width, height: ann.height }
+}
+
+function boundsIntersect(b: { x: number; y: number; width: number; height: number }, w: number, h: number) {
+  return b.x < w && b.x + b.width > 0 && b.y < h && b.y + b.height > 0
 }
 
 function computeResize(originAnn: Annotation, handle: string, dx: number, dy: number): Annotation {
@@ -50,8 +85,8 @@ function computeResize(originAnn: Annotation, handle: string, dx: number, dy: nu
     if (handle === 'p2') return { ...originAnn, x2: originAnn.x2 + dx, y2: originAnn.y2 + dy }
     return originAnn
   }
-  if (originAnn.type === 'rect' || originAnn.type === 'blur' || originAnn.type === 'textbox') {
-    const o = originAnn as RectAnnotation | BlurAnnotation | TextBoxAnnotation
+  if (originAnn.type === 'rect' || originAnn.type === 'blur' || originAnn.type === 'textbox' || originAnn.type === 'image') {
+    const o = originAnn as RectAnnotation | BlurAnnotation | TextBoxAnnotation | ImageAnnotation
     let { x, y, width, height } = o
     if (handle === 'nw') { x += dx; y += dy; width -= dx; height -= dy }
     else if (handle === 'ne') { y += dy; width += dx; height -= dy }
@@ -60,6 +95,23 @@ function computeResize(originAnn: Annotation, handle: string, dx: number, dy: nu
     return { ...originAnn, x, y, width: Math.max(10, width), height: Math.max(10, height) } as Annotation
   }
   return originAnn
+}
+
+function clampCropRect(rect: CropRect, natW: number, natH: number) {
+  const x = Math.max(0, Math.round(rect.x))
+  const y = Math.max(0, Math.round(rect.y))
+  const w = Math.max(1, Math.min(Math.round(rect.width), natW - x))
+  const h = Math.max(1, Math.min(Math.round(rect.height), natH - y))
+  return { x, y, w, h }
+}
+
+function extractRegionCanvas(src: HTMLImageElement, x: number, y: number, w: number, h: number): HTMLCanvasElement {
+  const canvas = document.createElement('canvas')
+  canvas.width = w
+  canvas.height = h
+  const ctx = canvas.getContext('2d')!
+  ctx.drawImage(src, x, y, w, h, 0, 0, w, h)
+  return canvas
 }
 
 async function createBlurredRegion(
@@ -85,9 +137,11 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
   const [panOffset, setPanOffset] = useState({ x: 0, y: 0 })
   const [containerSize, setContainerSize] = useState({ width: 0, height: 0 })
   const [drawing, setDrawing] = useState<DrawingState | null>(null)
+  const [freehand, setFreehand] = useState<number[] | null>(null)
+  const [cropRect, setCropRect] = useState<CropRect | null>(null)
   const { selectedId, setSelectedId } = useEditorStore()
   const [textEdit, setTextEdit] = useState<TextEditState | null>(null)
-  const [blurImages, setBlurImages] = useState<Map<string, HTMLImageElement>>(new Map())
+  const [rasterImages, setRasterImages] = useState<Map<string, HTMLImageElement>>(new Map())
   const [isPanning, setIsPanning] = useState(false)
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number } | null>(null)
   const [isDraggingAnn, setIsDraggingAnn] = useState(false)
@@ -111,11 +165,15 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
   const textEditAnnCommittedRef = useRef(false)
   const textboxCommittedRef = useRef(false)
   const textboxSessionRef = useRef<typeof textboxSession>(null)
-  const blurImagesRef = useRef<Map<string, HTMLImageElement>>(new Map())
+  const rasterImagesRef = useRef<Map<string, HTMLImageElement>>(new Map())
   const isPanningRef = useRef(false)
   const panStartRef = useRef({ x: 0, y: 0, panX: 0, panY: 0 })
   const textClickRef = useRef<{ cssX: number; cssY: number; imageX: number; imageY: number } | null>(null)
   const panOffsetRef = useRef({ x: 0, y: 0 })
+  const cropRectRef = useRef<CropRect | null>(null)
+  const applyCropRef = useRef<() => void>(() => {})
+  const pasteImageRef = useRef<() => void>(() => {})
+  const skipToolResetRef = useRef(false)
   const annDragRef = useRef<{
     annId: string; originAnn: Annotation
     startImgX: number; startImgY: number
@@ -135,6 +193,7 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
   panOffsetRef.current = panOffset
   tabIdRef.current = tabId
   textboxSessionRef.current = textboxSession
+  cropRectRef.current = cropRect
 
   const effectiveScale = fitScale * userZoom
   const natW = image?.naturalWidth ?? 0
@@ -158,6 +217,8 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
     nextNumberValue,
     undo,
     redo,
+    setActiveTool,
+    reorderAnnotation,
   } = useEditorStore()
   const { t } = useLanguage()
 
@@ -288,12 +349,12 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
 
   useEffect(() => {
     annotations.forEach((ann) => {
-      if (ann.type !== 'blur' || blurImagesRef.current.has(ann.id)) return
+      if ((ann.type !== 'blur' && ann.type !== 'image') || rasterImagesRef.current.has(ann.id)) return
       const img = new window.Image()
       img.src = ann.imageData
       img.onload = () => {
-        blurImagesRef.current.set(ann.id, img)
-        setBlurImages(new Map(blurImagesRef.current))
+        rasterImagesRef.current.set(ann.id, img)
+        setRasterImages(new Map(rasterImagesRef.current))
       }
     })
   }, [annotations])
@@ -324,7 +385,8 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { setDrawing(null); cancelText(); setCtxMenu(null); textboxCommittedRef.current = true; setTextboxSession(null) }
+      if (e.key === 'Escape') { setDrawing(null); setFreehand(null); setCropRect(null); cancelText(); setCtxMenu(null); textboxCommittedRef.current = true; setTextboxSession(null) }
+      if (e.key === 'Enter' && activeTool === 'crop' && cropRectRef.current) { e.preventDefault(); applyCropRef.current() }
       if ((e.key === 'Delete' || e.key === 'Backspace') && selectedId && activeTool === 'select') {
         const tag = (document.activeElement as HTMLElement)?.tagName
         if (tag === 'INPUT' || tag === 'TEXTAREA') return
@@ -337,10 +399,21 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
       if ((e.metaKey || e.ctrlKey) && (e.key === '=' || e.key === '+')) { e.preventDefault(); window.dispatchEvent(new CustomEvent('kakera-zoom', { detail: 'in' })) }
       if ((e.metaKey || e.ctrlKey) && e.key === '-') { e.preventDefault(); window.dispatchEvent(new CustomEvent('kakera-zoom', { detail: 'out' })) }
       if ((e.metaKey || e.ctrlKey) && e.key === '1') { e.preventDefault(); window.dispatchEvent(new CustomEvent('kakera-zoom', { detail: 'fit' })) }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'v') {
+        const tag = (document.activeElement as HTMLElement)?.tagName
+        if (tag === 'INPUT' || tag === 'TEXTAREA') return
+        e.preventDefault()
+        pasteImageRef.current()
+      }
+      if (selectedId && activeTool === 'select' && (e.metaKey || e.ctrlKey) && (e.key === ']' || e.key === '[')) {
+        e.preventDefault()
+        const order = e.key === ']' ? (e.shiftKey ? 'front' : 'forward') : (e.shiftKey ? 'back' : 'backward')
+        reorderAnnotation(tabId, selectedId, order)
+      }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [selectedId, activeTool, tabId, deleteAnnotation, undo, redo])
+  }, [selectedId, activeTool, tabId, deleteAnnotation, undo, redo, reorderAnnotation])
 
   useEffect(() => {
     const handle = (e: Event) => {
@@ -368,8 +441,11 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
   }, [image, fitScale, userZoom, panOffset, containerSize])
 
   useEffect(() => {
+    if (skipToolResetRef.current) { skipToolResetRef.current = false; return }
     setSelectedId(null)
     setDrawing(null)
+    setFreehand(null)
+    setCropRect(null)
     textClickRef.current = null
   }, [activeTool])
 
@@ -392,8 +468,9 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
   const startAnnDrag = (e: KonvaEventObject<MouseEvent>, ann: Annotation) => {
     e.cancelBubble = true
     if (!containerRef.current) return
-    const { imgX, imgY } = toImgCoords(e.evt.clientX, e.evt.clientY)
     setSelectedId(ann.id)
+    if (e.evt.button !== 0) return
+    const { imgX, imgY } = toImgCoords(e.evt.clientX, e.evt.clientY)
     annDragRef.current = { annId: ann.id, originAnn: { ...ann }, startImgX: imgX, startImgY: imgY, lastDx: 0, lastDy: 0 }
     setIsDraggingAnn(true)
   }
@@ -401,6 +478,7 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
   const startResizeDrag = (e: KonvaEventObject<MouseEvent>, ann: Annotation, handle: string) => {
     e.cancelBubble = true
     if (!containerRef.current) return
+    if (e.evt.button !== 0) return
     const { imgX, imgY } = toImgCoords(e.evt.clientX, e.evt.clientY)
     resizeDragRef.current = { annId: ann.id, originAnn: { ...ann }, handle, startImgX: imgX, startImgY: imgY, lastResult: null }
   }
@@ -478,10 +556,21 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
       addAnnotation(tabId, { id: crypto.randomUUID(), type: 'number', color: activeColor, x: pos.x, y: pos.y, value: nextNumberValue(tabId) })
       return
     }
+    if (activeTool === 'draw') {
+      setFreehand([pos.x, pos.y])
+      return
+    }
+    if (activeTool === 'crop' && cropRect) setCropRect(null)
     setDrawing({ startX: pos.x, startY: pos.y, currentX: pos.x, currentY: pos.y })
   }
 
   const handleMouseMove = (e: KonvaEventObject<MouseEvent>) => {
+    if (freehand) {
+      const pos = getStagePos(e)
+      if (!pos) return
+      setFreehand((pts) => pts ? [...pts, pos.x, pos.y] : pts)
+      return
+    }
     if (!drawing) return
     const pos = getStagePos(e)
     if (!pos) return
@@ -494,6 +583,13 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
       textClickRef.current = null
       textCommittedRef.current = false
       setTextEdit({ cssX: tc.cssX, cssY: tc.cssY, imageX: tc.imageX, imageY: tc.imageY })
+      return
+    }
+    if (activeTool === 'draw' && freehand) {
+      if (freehand.length >= 4) {
+        addAnnotation(tabId, { id: crypto.randomUUID(), type: 'draw', color: activeColor, strokeWidth, points: freehand })
+      }
+      setFreehand(null)
       return
     }
     if (!drawing) return
@@ -513,6 +609,8 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
         const x = Math.min(startX, currentX), y = Math.min(startY, currentY)
         const width = Math.abs(currentX - startX), height = Math.abs(currentY - startY)
         setTextboxSession({ x, y, width, height, color: activeColor, sw: strokeWidth, fontSize, fontFamily, fontStyle, initialText: '' })
+      } else if (activeTool === 'crop') {
+        setCropRect({ x: Math.min(startX, currentX), y: Math.min(startY, currentY), width: Math.abs(currentX - startX), height: Math.abs(currentY - startY) })
       }
     }
     setDrawing(null)
@@ -581,10 +679,116 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
     }
   }
 
+  // ── Crop ──────────────────────────────────────────────────────────
+
+  const applyCrop = () => {
+    const rect = cropRectRef.current
+    if (!rect || !image) return
+    const { x, y, w: pw, h: ph } = clampCropRect(rect, image.naturalWidth, image.naturalHeight)
+    const canvas = extractRegionCanvas(image, x, y, pw, ph)
+    const newAnnotations = annotations
+      .map((a) => applyMoveDelta(a, -x, -y))
+      .filter((a) => boundsIntersect(annotationBounds(a), pw, ph))
+    useEditorStore.getState().replaceScreenshot(
+      tabIdRef.current,
+      { dataUrl: canvas.toDataURL(), width: pw, height: ph, capturedAt: new Date() },
+      newAnnotations,
+    )
+    setCropRect(null)
+    setSelectedId(null)
+    setActiveTool('move')
+  }
+
+  applyCropRef.current = applyCrop
+
+  const flashStatus = (msg: string) => {
+    useEditorStore.getState().setStatus(msg)
+    setTimeout(() => useEditorStore.getState().setStatus(null), 2000)
+  }
+
+  const copySelection = async () => {
+    const rect = cropRectRef.current
+    if (!rect || !image) return
+    const { x, y, w: pw, h: ph } = clampCropRect(rect, image.naturalWidth, image.naturalHeight)
+    const canvas = extractRegionCanvas(image, x, y, pw, ph)
+    try {
+      await invoke('copy_to_clipboard', { data: canvas.toDataURL() })
+      flashStatus(t.copiedToClipboard)
+    } catch (err) {
+      flashStatus(`${t.copyFailed}: ${err}`)
+    }
+  }
+
+  const cutSelection = async () => {
+    const rect = cropRectRef.current
+    if (!rect || !image) return
+    const { x, y, w: pw, h: ph } = clampCropRect(rect, image.naturalWidth, image.naturalHeight)
+    const regionCanvas = extractRegionCanvas(image, x, y, pw, ph)
+    try {
+      await invoke('copy_to_clipboard', { data: regionCanvas.toDataURL() })
+    } catch (err) {
+      flashStatus(`${t.copyFailed}: ${err}`)
+      return
+    }
+    const fullCanvas = document.createElement('canvas')
+    fullCanvas.width = image.naturalWidth
+    fullCanvas.height = image.naturalHeight
+    const ctx = fullCanvas.getContext('2d')!
+    ctx.drawImage(image, 0, 0)
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(x, y, pw, ph)
+    useEditorStore.getState().replaceScreenshot(
+      tabIdRef.current,
+      { dataUrl: fullCanvas.toDataURL(), width: image.naturalWidth, height: image.naturalHeight, capturedAt: new Date() },
+      annotations,
+    )
+    flashStatus(t.copiedToClipboard)
+    setCropRect(null)
+    setSelectedId(null)
+  }
+
+  // ── Paste ─────────────────────────────────────────────────────────
+
+  const pasteImage = async () => {
+    if (!image) return
+    let dataUrl: string | null
+    try {
+      dataUrl = await invoke<string | null>('read_clipboard_image')
+    } catch (err) {
+      flashStatus(`${t.pasteFailed}: ${err}`)
+      return
+    }
+    if (!dataUrl) return
+    const img = await new Promise<HTMLImageElement>((resolve) => {
+      const i = new window.Image()
+      i.onload = () => resolve(i)
+      i.src = dataUrl as string
+    })
+    let w = img.naturalWidth
+    let h = img.naturalHeight
+    if (w > natW || h > natH) {
+      const scale = Math.min(natW / w, natH / h)
+      w *= scale
+      h *= scale
+    }
+    const id = crypto.randomUUID()
+    rasterImagesRef.current.set(id, img)
+    setRasterImages(new Map(rasterImagesRef.current))
+    addAnnotation(tabIdRef.current, {
+      id, type: 'image', imageData: dataUrl,
+      x: (natW - w) / 2, y: (natH - h) / 2, width: w, height: h,
+    })
+    skipToolResetRef.current = true
+    setActiveTool('select')
+    setSelectedId(id)
+  }
+
+  pasteImageRef.current = pasteImage
+
   // ── Cursor ────────────────────────────────────────────────────────
 
   const cursorMap: Record<string, string> = {
-    move: 'grab', select: 'default', arrow: 'crosshair', rect: 'crosshair',
+    move: 'grab', select: 'default', crop: 'crosshair', arrow: 'crosshair', rect: 'crosshair', draw: 'crosshair',
     text: 'text', textbox: 'crosshair', number: 'crosshair', blur: 'crosshair', zoom: 'zoom-in',
   }
   const cursor = (isPanning || isDraggingAnn) ? 'grabbing' : (cursorMap[activeTool] ?? 'default')
@@ -654,6 +858,23 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
     )
   }
 
+  const renderFreehand = (ann: DrawAnnotation) => {
+    const { dx, dy } = pd(ann.id)
+    const points = (dx || dy) ? ann.points.map((v, i) => v + (i % 2 === 0 ? dx : dy)) : ann.points
+    return (
+      <Line
+        key={ann.id} id={ann.id}
+        points={points}
+        stroke={isSel(ann.id) ? '#4fc3f7' : ann.color}
+        strokeWidth={isSel(ann.id) ? ann.strokeWidth + 1.5 : ann.strokeWidth}
+        lineCap="round" lineJoin="round" tension={0.35}
+        hitStrokeWidth={Math.max(16, ann.strokeWidth * 3)}
+        onClick={() => { if (activeTool === 'select') setSelectedId(ann.id) }}
+        onMouseDown={(e) => { if (activeTool === 'select') startAnnDrag(e, ann) }}
+      />
+    )
+  }
+
   const renderNumber = (ann: NumberAnnotation) => {
     const { dx, dy } = pd(ann.id)
     return (
@@ -678,19 +899,22 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
     )
   }
 
-  const renderBlur = (ann: BlurAnnotation) => {
-    const blurImg = blurImages.get(ann.id)
-    if (!blurImg) return null
-    const a = liveAnn(ann) as BlurAnnotation
+  const renderRaster = (ann: BlurAnnotation | ImageAnnotation) => {
+    const rasterImg = rasterImages.get(ann.id)
+    if (!rasterImg) return null
+    const a = liveAnn(ann) as BlurAnnotation | ImageAnnotation
     const { dx, dy } = pd(ann.id)
+    const gx = a.x + dx, gy = a.y + dy
     return (
       <Group
         key={ann.id} id={ann.id}
-        x={a.x + dx} y={a.y + dy}
+        x={gx} y={gy}
         onClick={() => { if (activeTool === 'select') setSelectedId(ann.id) }}
         onMouseDown={(e) => { if (activeTool === 'select') startAnnDrag(e, ann) }}
       >
-        <KonvaImage image={blurImg} x={0} y={0} width={a.width} height={a.height} />
+        <Group clipFunc={ann.type === 'image' ? (ctx: Konva.Context) => { ctx.rect(-gx, -gy, natW, natH) } : undefined}>
+          <KonvaImage image={rasterImg} x={0} y={0} width={a.width} height={a.height} />
+        </Group>
         {isSel(ann.id) && (
           <Rect x={0} y={0} width={a.width} height={a.height} stroke="#4fc3f7" strokeWidth={1.5} fill="transparent" listening={false} />
         )}
@@ -739,11 +963,13 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
   const renderAnnotation = (ann: Annotation) => {
     switch (ann.type) {
       case 'arrow': return renderArrow(ann)
+      case 'draw': return renderFreehand(ann)
       case 'rect': return renderRect(ann)
       case 'text': return renderText(ann)
       case 'textbox': return renderTextBox(ann)
       case 'number': return renderNumber(ann)
-      case 'blur': return renderBlur(ann)
+      case 'blur': return renderRaster(ann)
+      case 'image': return renderRaster(ann)
     }
   }
 
@@ -777,7 +1003,7 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
       )
     }
 
-    if (a.type === 'rect' || a.type === 'blur' || a.type === 'textbox') {
+    if (a.type === 'rect' || a.type === 'blur' || a.type === 'textbox' || a.type === 'image') {
       const r = a as { x: number; y: number; width: number; height: number }
       const corners = [
         { id: 'nw', x: r.x + dx, y: r.y + dy },
@@ -806,8 +1032,24 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
   // ── In-progress drawing preview ───────────────────────────────────
 
   const renderDrawing = () => {
+    if (freehand) {
+      return (
+        <Line points={freehand} stroke={activeColor} strokeWidth={strokeWidth}
+          lineCap="round" lineJoin="round" tension={0.35} opacity={0.85} listening={false}
+        />
+      )
+    }
     if (!drawing) return null
     const { startX, startY, currentX, currentY } = drawing
+    if (activeTool === 'crop') {
+      return (
+        <Rect x={Math.min(startX, currentX)} y={Math.min(startY, currentY)}
+          width={Math.abs(currentX - startX)} height={Math.abs(currentY - startY)}
+          stroke="#4fc3f7" strokeWidth={1.5 / effectiveScale} dash={[6 / effectiveScale, 4 / effectiveScale]}
+          fill="rgba(79,195,247,0.08)" listening={false}
+        />
+      )
+    }
     if (activeTool === 'arrow') {
       return (
         <Arrow points={[startX, startY, currentX, currentY]} stroke={activeColor} strokeWidth={strokeWidth}
@@ -860,8 +1102,45 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
             {annotations.map(renderAnnotation)}
             {renderDrawing()}
             {renderHandles()}
+            {activeTool === 'crop' && cropRect && (
+              <>
+                <Rect x={0} y={0} width={natW} height={cropRect.y} fill="rgba(0,0,0,0.55)" listening={false} />
+                <Rect x={0} y={cropRect.y + cropRect.height} width={natW} height={Math.max(0, natH - cropRect.y - cropRect.height)} fill="rgba(0,0,0,0.55)" listening={false} />
+                <Rect x={0} y={cropRect.y} width={cropRect.x} height={cropRect.height} fill="rgba(0,0,0,0.55)" listening={false} />
+                <Rect x={cropRect.x + cropRect.width} y={cropRect.y} width={Math.max(0, natW - cropRect.x - cropRect.width)} height={cropRect.height} fill="rgba(0,0,0,0.55)" listening={false} />
+                <Rect x={cropRect.x} y={cropRect.y} width={cropRect.width} height={cropRect.height}
+                  stroke="#4fc3f7" strokeWidth={1.5 / effectiveScale} dash={[6 / effectiveScale, 4 / effectiveScale]} listening={false}
+                />
+              </>
+            )}
           </Layer>
         </Stage>
+      )}
+
+      {activeTool === 'crop' && cropRect && (
+        <div
+          style={{
+            position: 'absolute',
+            left: cropRect.x * effectiveScale + stageX,
+            top: (cropRect.y + cropRect.height) * effectiveScale + stageY + 8,
+            display: 'flex', gap: 6, zIndex: 5,
+          }}
+        >
+          <button className="crop-action-btn crop-apply" onClick={applyCrop} title={t.cropApply}>✓</button>
+          <button className="crop-action-btn crop-copy" onClick={copySelection} title={t.cropCopy}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" width="14" height="14">
+              <rect x="9" y="9" width="13" height="13" rx="2"/>
+              <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+            </svg>
+          </button>
+          <button className="crop-action-btn crop-cut" onClick={cutSelection} title={t.cropCut}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" width="14" height="14">
+              <circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/>
+              <line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.47" y1="14.48" x2="20" y2="20"/><line x1="8.12" y1="8.12" x2="12" y2="12"/>
+            </svg>
+          </button>
+          <button className="crop-action-btn crop-cancel" onClick={() => setCropRect(null)} title={t.cropCancel}>✕</button>
+        </div>
       )}
 
       {textEdit && (
@@ -950,6 +1229,24 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
 
       {ctxMenu && (
         <div className="ctx-menu" style={{ left: ctxMenu.x, top: ctxMenu.y }} onMouseDown={(e) => e.stopPropagation()}>
+          {activeTool === 'select' && selectedId && (
+            <>
+              <div className="ctx-menu-section">{t.layerSection}</div>
+              <button className="ctx-item" onClick={() => { reorderAnnotation(tabId, selectedId, 'front'); closeCtxMenu() }}>
+                <span>{t.bringToFront}</span><span className="ctx-kbd">Ctrl+Shift+]</span>
+              </button>
+              <button className="ctx-item" onClick={() => { reorderAnnotation(tabId, selectedId, 'forward'); closeCtxMenu() }}>
+                <span>{t.bringForward}</span><span className="ctx-kbd">Ctrl+]</span>
+              </button>
+              <button className="ctx-item" onClick={() => { reorderAnnotation(tabId, selectedId, 'backward'); closeCtxMenu() }}>
+                <span>{t.sendBackward}</span><span className="ctx-kbd">Ctrl+[</span>
+              </button>
+              <button className="ctx-item" onClick={() => { reorderAnnotation(tabId, selectedId, 'back'); closeCtxMenu() }}>
+                <span>{t.sendToBack}</span><span className="ctx-kbd">Ctrl+Shift+[</span>
+              </button>
+              <div className="ctx-divider" />
+            </>
+          )}
           <div className="ctx-menu-section">{t.toolZoom}</div>
           <button className="ctx-item" onClick={() => { dispatchZoom('reset'); closeCtxMenu() }}>
             <span>{t.zoomReset}</span><span className="ctx-kbd">Ctrl+0</span>
@@ -962,6 +1259,10 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
           </button>
           <button className="ctx-item" onClick={() => { dispatchZoom('fit'); closeCtxMenu() }}>
             <span>{t.zoomFit}</span><span className="ctx-kbd">Ctrl+1</span>
+          </button>
+          <div className="ctx-divider" />
+          <button className="ctx-item" onClick={() => { pasteImage(); closeCtxMenu() }}>
+            <span>{t.paste}</span><span className="ctx-kbd">Ctrl+V</span>
           </button>
           {(onCopy || onSave) && <div className="ctx-divider" />}
           {onCopy && <button className="ctx-item" onClick={() => { onCopy(); closeCtxMenu() }}><span>{t.copy}</span></button>}

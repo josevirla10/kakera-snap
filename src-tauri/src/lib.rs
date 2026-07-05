@@ -166,6 +166,41 @@ fn save_screenshot(path: String, data: String) -> Result<(), String> {
     Ok(())
 }
 
+#[derive(serde::Serialize)]
+struct ImageSize {
+    width: u32,
+    height: u32,
+}
+
+/// Lightweight check used when opening the "New canvas" dialog: reads only the
+/// clipboard image's dimensions, skipping the PNG re-encode `read_clipboard_image` does.
+#[tauri::command]
+fn read_clipboard_image_size() -> Result<Option<ImageSize>, String> {
+    let mut clipboard = arboard::Clipboard::new().map_err(|e| e.to_string())?;
+    match clipboard.get_image() {
+        Ok(img_data) => Ok(Some(ImageSize {
+            width: img_data.width as u32,
+            height: img_data.height as u32,
+        })),
+        Err(_) => Ok(None),
+    }
+}
+
+#[tauri::command]
+fn read_clipboard_image() -> Result<Option<String>, String> {
+    let mut clipboard = arboard::Clipboard::new().map_err(|e| e.to_string())?;
+    match clipboard.get_image() {
+        Ok(img_data) => {
+            let width = img_data.width as u32;
+            let height = img_data.height as u32;
+            let buffer = image::RgbaImage::from_raw(width, height, img_data.bytes.into_owned())
+                .ok_or_else(|| "Invalid clipboard image data".to_string())?;
+            Ok(Some(encode_rgba_image(buffer)?))
+        }
+        Err(_) => Ok(None),
+    }
+}
+
 #[tauri::command]
 fn copy_to_clipboard(data: String) -> Result<(), String> {
     let b64 = data
@@ -401,6 +436,8 @@ pub fn run() {
             capture_window_by_id,
             save_screenshot,
             copy_to_clipboard,
+            read_clipboard_image,
+            read_clipboard_image_size,
             open_region_selector,
             get_overlay_screenshot,
             finish_region_capture,

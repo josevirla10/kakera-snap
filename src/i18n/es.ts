@@ -11,6 +11,7 @@ const es: Strings = {
   savePng: 'Guardar PNG',
   saving: 'Guardando...',
   copy: 'Copiar',
+  paste: 'Pegar',
 
   // Status messages
   savedSuccessfully: 'Guardado correctamente',
@@ -18,6 +19,7 @@ const es: Strings = {
   captureFailed: 'Error al capturar',
   saveFailed: 'Error al guardar',
   copyFailed: 'Error al copiar',
+  pasteFailed: 'Error al pegar',
 
   // Empty state
   emptyStateHint: 'Hacé click en',
@@ -28,12 +30,29 @@ const es: Strings = {
   tabFullscreen: 'Pantalla',
   tabRegion: 'Región',
   tabWindow: 'Ventana',
+  tabBlank: 'Nuevo',
+  newCanvas: 'Nuevo',
+
+  newCanvasTitle: 'Nuevo lienzo en blanco',
+  newCanvasPreset: 'Preestablecido',
+  newCanvasClipboard: 'Portapapeles',
+  newCanvasCustom: 'Personalizado',
+  newCanvasWidth: 'Ancho',
+  newCanvasHeight: 'Alto',
+  newCanvasBackground: 'Color de fondo',
+  newCanvasWhite: 'Blanco',
+  newCanvasBlack: 'Negro',
+  newCanvasTransparent: 'Transparente',
+  newCanvasCreate: 'Crear',
+  newCanvasCancel: 'Cancelar',
 
   // Tools
   toolMove: 'Mover',
   toolSelect: 'Seleccionar',
+  toolCrop: 'Recortar',
   toolArrow: 'Flecha',
   toolRect: 'Rectángulo',
+  toolDraw: 'Dibujar',
   toolText: 'Texto',
   toolTextbox: 'Cuadro de texto',
   toolNumber: 'Número',
@@ -43,6 +62,16 @@ const es: Strings = {
   zoomIn: 'Acercar',
   zoomOut: 'Alejar',
   zoomFit: 'Ajustar a la ventana',
+  cropApply: 'Aplicar recorte (Enter)',
+  cropCancel: 'Cancelar recorte (Esc)',
+  cropCopy: 'Copiar selección',
+  cropCut: 'Cortar selección',
+
+  layerSection: 'Orden de capas',
+  bringToFront: 'Traer al frente',
+  bringForward: 'Traer adelante',
+  sendBackward: 'Enviar atrás',
+  sendToBack: 'Enviar al fondo',
 
   // Window picker
   windowPickerTitle: 'Seleccionar ventana a capturar',

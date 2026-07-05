@@ -2,6 +2,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { useLanguage } from '../context/LanguageContext'
 
 interface ToolbarProps {
+  onNew: () => void
   onCapture: () => void
   onCaptureRegion: () => void
   onCaptureWindow: () => void
@@ -14,6 +15,7 @@ interface ToolbarProps {
 }
 
 export function Toolbar({
+  onNew,
   onCapture,
   onCaptureRegion,
   onCaptureWindow,
@@ -32,6 +34,9 @@ export function Toolbar({
         <span className="brand-name">{t.appName}</span>
       </div>
       <div className="toolbar-actions">
+        <button className="btn" onClick={onNew} title={`${t.newCanvas} (Ctrl+N)`}>
+          {t.newCanvas}
+        </button>
         <button className="btn btn-primary" onClick={onCapture} disabled={isCapturing}>
           {isCapturing ? t.capturing : t.captureScreen}
         </button>

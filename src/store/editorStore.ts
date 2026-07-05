@@ -3,15 +3,47 @@ import type { ScreenshotData, Annotation, ToolType } from '../types'
 
 const MAX_HISTORY = 50
 
+export type LayerOrder = 'front' | 'back' | 'forward' | 'backward'
+
+interface HistorySnapshot {
+  screenshot: ScreenshotData
+  annotations: Annotation[]
+}
+
+function moveAnnotation(list: Annotation[], id: string, order: LayerOrder): Annotation[] {
+  const idx = list.findIndex((a) => a.id === id)
+  if (idx === -1) return list
+  const arr = [...list]
+  if (order === 'front' && idx < arr.length - 1) {
+    const [ann] = arr.splice(idx, 1)
+    arr.push(ann)
+    return arr
+  }
+  if (order === 'back' && idx > 0) {
+    const [ann] = arr.splice(idx, 1)
+    arr.unshift(ann)
+    return arr
+  }
+  if (order === 'forward' && idx < arr.length - 1) {
+    ;[arr[idx], arr[idx + 1]] = [arr[idx + 1], arr[idx]]
+    return arr
+  }
+  if (order === 'backward' && idx > 0) {
+    ;[arr[idx], arr[idx - 1]] = [arr[idx - 1], arr[idx]]
+    return arr
+  }
+  return list
+}
+
 export interface Tab {
   id: string
   screenshot: ScreenshotData
-  captureType: 'fullscreen' | 'region' | 'window'
+  captureType: 'fullscreen' | 'region' | 'window' | 'blank'
   index: number
   annotations: Annotation[]
   numberCounter: number
-  annotationHistory: Annotation[][]
-  annotationFuture: Annotation[][]
+  history: HistorySnapshot[]
+  future: HistorySnapshot[]
 }
 
 interface EditorStore {
@@ -50,6 +82,8 @@ interface EditorStore {
   updateAnnotation: (tabId: string, annotation: Annotation) => void
   deleteAnnotation: (tabId: string, id: string) => void
   nextNumberValue: (tabId: string) => number
+  replaceScreenshot: (tabId: string, screenshot: ScreenshotData, annotations: Annotation[]) => void
+  reorderAnnotation: (tabId: string, id: string, order: LayerOrder) => void
 
   undo: (tabId: string) => void
   redo: (tabId: string) => void
@@ -84,8 +118,8 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
           index,
           annotations: [],
           numberCounter: 1,
-          annotationHistory: [],
-          annotationFuture: [],
+          history: [],
+          future: [],
         },
       ],
       activeTabId: id,
@@ -123,8 +157,8 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
         t.id === tabId
           ? {
               ...t,
-              annotationHistory: [...t.annotationHistory, t.annotations].slice(-MAX_HISTORY),
-              annotationFuture: [],
+              history: [...t.history, { screenshot: t.screenshot, annotations: t.annotations }].slice(-MAX_HISTORY),
+              future: [],
               annotations: [...t.annotations, annotation],
             }
           : t,
@@ -138,8 +172,8 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
         t.id === tabId
           ? {
               ...t,
-              annotationHistory: [...t.annotationHistory, t.annotations].slice(-MAX_HISTORY),
-              annotationFuture: [],
+              history: [...t.history, { screenshot: t.screenshot, annotations: t.annotations }].slice(-MAX_HISTORY),
+              future: [],
               annotations: t.annotations.map((a) => (a.id === annotation.id ? annotation : a)),
             }
           : t,
@@ -153,8 +187,8 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
         t.id === tabId
           ? {
               ...t,
-              annotationHistory: [...t.annotationHistory, t.annotations].slice(-MAX_HISTORY),
-              annotationFuture: [],
+              history: [...t.history, { screenshot: t.screenshot, annotations: t.annotations }].slice(-MAX_HISTORY),
+              future: [],
               annotations: t.annotations.filter((a) => a.id !== id),
             }
           : t,
@@ -173,16 +207,49 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     return value
   },
 
+  replaceScreenshot: (tabId, screenshot, annotations) => {
+    set((state) => ({
+      tabs: state.tabs.map((t) =>
+        t.id === tabId
+          ? {
+              ...t,
+              history: [...t.history, { screenshot: t.screenshot, annotations: t.annotations }].slice(-MAX_HISTORY),
+              future: [],
+              screenshot,
+              annotations,
+            }
+          : t,
+      ),
+    }))
+  },
+
+  reorderAnnotation: (tabId, id, order) => {
+    set((state) => ({
+      tabs: state.tabs.map((t) => {
+        if (t.id !== tabId) return t
+        const annotations = moveAnnotation(t.annotations, id, order)
+        if (annotations === t.annotations) return t
+        return {
+          ...t,
+          history: [...t.history, { screenshot: t.screenshot, annotations: t.annotations }].slice(-MAX_HISTORY),
+          future: [],
+          annotations,
+        }
+      }),
+    }))
+  },
+
   undo: (tabId) => {
     set((state) => ({
       tabs: state.tabs.map((t) => {
-        if (t.id !== tabId || t.annotationHistory.length === 0) return t
-        const prev = t.annotationHistory[t.annotationHistory.length - 1]
+        if (t.id !== tabId || t.history.length === 0) return t
+        const prev = t.history[t.history.length - 1]
         return {
           ...t,
-          annotations: prev,
-          annotationHistory: t.annotationHistory.slice(0, -1),
-          annotationFuture: [t.annotations, ...t.annotationFuture].slice(0, MAX_HISTORY),
+          screenshot: prev.screenshot,
+          annotations: prev.annotations,
+          history: t.history.slice(0, -1),
+          future: [{ screenshot: t.screenshot, annotations: t.annotations }, ...t.future].slice(0, MAX_HISTORY),
         }
       }),
     }))
@@ -191,13 +258,14 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   redo: (tabId) => {
     set((state) => ({
       tabs: state.tabs.map((t) => {
-        if (t.id !== tabId || t.annotationFuture.length === 0) return t
-        const next = t.annotationFuture[0]
+        if (t.id !== tabId || t.future.length === 0) return t
+        const next = t.future[0]
         return {
           ...t,
-          annotations: next,
-          annotationHistory: [...t.annotationHistory, t.annotations].slice(-MAX_HISTORY),
-          annotationFuture: t.annotationFuture.slice(1),
+          screenshot: next.screenshot,
+          annotations: next.annotations,
+          history: [...t.history, { screenshot: t.screenshot, annotations: t.annotations }].slice(-MAX_HISTORY),
+          future: t.future.slice(1),
         }
       }),
     }))
