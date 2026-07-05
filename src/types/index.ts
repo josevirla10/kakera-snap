@@ -5,7 +5,19 @@ export interface ScreenshotData {
   capturedAt: Date
 }
 
-export type ToolType = 'move' | 'select' | 'crop' | 'arrow' | 'rect' | 'draw' | 'text' | 'textbox' | 'number' | 'blur' | 'zoom'
+export type ToolType = 'move' | 'select' | 'crop' | 'arrow' | 'rect' | 'shape' | 'highlight' | 'draw' | 'text' | 'textbox' | 'number' | 'blur' | 'zoom'
+
+export type ShapeKind =
+  | 'roundedRect'
+  | 'ellipse'
+  | 'triangle'
+  | 'diamond'
+  | 'pentagon'
+  | 'hexagon'
+  | 'octagon'
+  | 'star5'
+  | 'star6'
+  | 'speechBubble'
 
 export interface ArrowAnnotation {
   id: string
@@ -23,6 +35,7 @@ export interface RectAnnotation {
   type: 'rect'
   color: string
   strokeWidth: number
+  rotation?: number
   x: number
   y: number
   width: number
@@ -36,6 +49,9 @@ export interface TextAnnotation {
   fontSize: number
   fontFamily: string
   fontStyle: string
+  outlineWidth?: number
+  outlineColor?: string
+  rotation?: number
   x: number
   y: number
   text: string
@@ -53,6 +69,7 @@ export interface NumberAnnotation {
 export interface BlurAnnotation {
   id: string
   type: 'blur'
+  rotation?: number
   x: number
   y: number
   width: number
@@ -68,6 +85,9 @@ export interface TextBoxAnnotation {
   fontSize: number
   fontFamily: string
   fontStyle: string
+  outlineWidth?: number
+  outlineColor?: string
+  rotation?: number
   x: number
   y: number
   width: number
@@ -86,6 +106,7 @@ export interface DrawAnnotation {
 export interface ImageAnnotation {
   id: string
   type: 'image'
+  rotation?: number
   x: number
   y: number
   width: number
@@ -93,7 +114,32 @@ export interface ImageAnnotation {
   imageData: string
 }
 
-export type Annotation = ArrowAnnotation | RectAnnotation | TextAnnotation | NumberAnnotation | BlurAnnotation | TextBoxAnnotation | DrawAnnotation | ImageAnnotation
+export interface ShapeAnnotation {
+  id: string
+  type: 'shape'
+  shapeKind: ShapeKind
+  color: string
+  strokeWidth: number
+  rotation?: number
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+export interface HighlightAnnotation {
+  id: string
+  type: 'highlight'
+  color: string
+  opacity: number
+  rotation?: number
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+export type Annotation = ArrowAnnotation | RectAnnotation | TextAnnotation | NumberAnnotation | BlurAnnotation | TextBoxAnnotation | DrawAnnotation | ImageAnnotation | ShapeAnnotation | HighlightAnnotation
 
 export interface WindowInfo {
   id: number

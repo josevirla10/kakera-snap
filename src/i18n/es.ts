@@ -12,6 +12,7 @@ const es: Strings = {
   saving: 'Guardando...',
   copy: 'Copiar',
   paste: 'Pegar',
+  copyElement: 'Copiar elemento',
 
   // Status messages
   savedSuccessfully: 'Guardado correctamente',
@@ -52,6 +53,8 @@ const es: Strings = {
   toolCrop: 'Recortar',
   toolArrow: 'Flecha',
   toolRect: 'Rectángulo',
+  toolShape: 'Formas',
+  toolHighlight: 'Resaltar',
   toolDraw: 'Dibujar',
   toolText: 'Texto',
   toolTextbox: 'Cuadro de texto',

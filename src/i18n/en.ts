@@ -10,6 +10,7 @@ export interface Strings {
   saving: string
   copy: string
   paste: string
+  copyElement: string
 
   // Status messages
   savedSuccessfully: string
@@ -51,6 +52,8 @@ export interface Strings {
   toolCrop: string
   toolArrow: string
   toolRect: string
+  toolShape: string
+  toolHighlight: string
   toolDraw: string
   toolText: string
   toolTextbox: string
@@ -112,6 +115,7 @@ const en: Strings = {
   saving: 'Saving...',
   copy: 'Copy',
   paste: 'Paste',
+  copyElement: 'Copy element',
 
   savedSuccessfully: 'Saved successfully',
   copiedToClipboard: 'Copied to clipboard',
@@ -148,6 +152,8 @@ const en: Strings = {
   toolCrop: 'Crop',
   toolArrow: 'Arrow',
   toolRect: 'Rectangle',
+  toolShape: 'Shapes',
+  toolHighlight: 'Highlight',
   toolDraw: 'Draw',
   toolText: 'Text',
   toolTextbox: 'Text Box',

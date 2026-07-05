@@ -2,13 +2,14 @@ import { useEffect, useRef, useState, useCallback, type RefObject } from 'react'
 import {
   Stage, Layer, Image as KonvaImage,
   Arrow, Rect, Text, Group, Circle, Line,
+  Ellipse, RegularPolygon, Star, Shape,
 } from 'react-konva'
 import type Konva from 'konva'
 import type { KonvaEventObject } from 'konva/lib/Node'
 import { invoke } from '@tauri-apps/api/core'
 import { useEditorStore } from '../store/editorStore'
 import { useLanguage } from '../context/LanguageContext'
-import type { Annotation, ArrowAnnotation, BlurAnnotation, DrawAnnotation, ImageAnnotation, NumberAnnotation, RectAnnotation, TextAnnotation, TextBoxAnnotation } from '../types'
+import type { Annotation, ArrowAnnotation, BlurAnnotation, DrawAnnotation, HighlightAnnotation, ImageAnnotation, NumberAnnotation, RectAnnotation, ShapeAnnotation, TextAnnotation, TextBoxAnnotation } from '../types'
 
 interface EditorCanvasProps {
   tabId: string
@@ -79,14 +80,46 @@ function boundsIntersect(b: { x: number; y: number; width: number; height: numbe
   return b.x < w && b.x + b.width > 0 && b.y < h && b.y + b.height > 0
 }
 
+type Rotatable = RectAnnotation | TextBoxAnnotation | BlurAnnotation | ImageAnnotation | ShapeAnnotation | HighlightAnnotation
+
+function hasRotation(ann: Annotation): ann is Rotatable {
+  return ann.type === 'rect' || ann.type === 'textbox' || ann.type === 'blur'
+    || ann.type === 'image' || ann.type === 'shape' || ann.type === 'highlight'
+}
+
+/** Rotates a point (relative to a pivot) by `deg` degrees (clockwise, Konva convention). */
+function rotateAround(cx: number, cy: number, localX: number, localY: number, deg: number) {
+  const rad = (deg * Math.PI) / 180
+  const cos = Math.cos(rad), sin = Math.sin(rad)
+  return {
+    x: cx + localX * cos - localY * sin,
+    y: cy + localX * sin + localY * cos,
+  }
+}
+
+let measureCanvas: HTMLCanvasElement | null = null
+
+/** Estimates the on-screen box of a plain text annotation (Konva.Text has no fixed size). */
+function measureTextBox(text: string, fontSize: number, fontFamily: string, fontStyle: string) {
+  if (!measureCanvas) measureCanvas = document.createElement('canvas')
+  const ctx = measureCanvas.getContext('2d')!
+  const weight = fontStyle.includes('bold') ? 'bold' : 'normal'
+  const style = fontStyle.includes('italic') ? 'italic' : 'normal'
+  ctx.font = `${style} ${weight} ${fontSize}px ${fontFamily}`
+  const lines = text.split('\n')
+  const width = Math.max(1, ...lines.map((l) => ctx.measureText(l).width))
+  const height = fontSize * 1.3 * lines.length
+  return { width, height }
+}
+
 function computeResize(originAnn: Annotation, handle: string, dx: number, dy: number): Annotation {
   if (originAnn.type === 'arrow') {
     if (handle === 'p1') return { ...originAnn, x1: originAnn.x1 + dx, y1: originAnn.y1 + dy }
     if (handle === 'p2') return { ...originAnn, x2: originAnn.x2 + dx, y2: originAnn.y2 + dy }
     return originAnn
   }
-  if (originAnn.type === 'rect' || originAnn.type === 'blur' || originAnn.type === 'textbox' || originAnn.type === 'image') {
-    const o = originAnn as RectAnnotation | BlurAnnotation | TextBoxAnnotation | ImageAnnotation
+  if (originAnn.type === 'rect' || originAnn.type === 'blur' || originAnn.type === 'textbox' || originAnn.type === 'image' || originAnn.type === 'shape' || originAnn.type === 'highlight') {
+    const o = originAnn as RectAnnotation | BlurAnnotation | TextBoxAnnotation | ImageAnnotation | ShapeAnnotation | HighlightAnnotation
     let { x, y, width, height } = o
     if (handle === 'nw') { x += dx; y += dy; width -= dx; height -= dy }
     else if (handle === 'ne') { y += dy; width += dx; height -= dy }
@@ -147,10 +180,12 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
   const [isDraggingAnn, setIsDraggingAnn] = useState(false)
   const [dragPreview, setDragPreview] = useState<{ id: string; dx: number; dy: number } | null>(null)
   const [resizePreview, setResizePreview] = useState<Annotation | null>(null)
+  const [rotatePreview, setRotatePreview] = useState<{ id: string; rotation: number } | null>(null)
   const [textEditAnn, setTextEditAnn] = useState<TextAnnotation | null>(null)
   const [textboxSession, setTextboxSession] = useState<{
     x: number; y: number; width: number; height: number
     color: string; sw: number; fontSize: number; fontFamily: string; fontStyle: string
+    outlineWidth: number; outlineColor: string; rotation: number
     existingId?: string; initialText: string
   } | null>(null)
 
@@ -166,6 +201,7 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
   const textboxCommittedRef = useRef(false)
   const textboxSessionRef = useRef<typeof textboxSession>(null)
   const rasterImagesRef = useRef<Map<string, HTMLImageElement>>(new Map())
+  const textNodeRefs = useRef<Map<string, Konva.Text>>(new Map())
   const isPanningRef = useRef(false)
   const panStartRef = useRef({ x: 0, y: 0, panX: 0, panY: 0 })
   const textClickRef = useRef<{ cssX: number; cssY: number; imageX: number; imageY: number } | null>(null)
@@ -173,6 +209,9 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
   const cropRectRef = useRef<CropRect | null>(null)
   const applyCropRef = useRef<() => void>(() => {})
   const pasteImageRef = useRef<() => void>(() => {})
+  const pasteClipboardAnnotationRef = useRef<() => void>(() => {})
+  const clipboardAnnotationRef = useRef<Annotation | null>(null)
+  const clipboardPasteOffsetRef = useRef(0)
   const skipToolResetRef = useRef(false)
   const annDragRef = useRef<{
     annId: string; originAnn: Annotation
@@ -183,6 +222,14 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
     annId: string; originAnn: Annotation; handle: string
     startImgX: number; startImgY: number
     lastResult: Annotation | null
+  } | null>(null)
+  const rotateDragRef = useRef<{
+    annId: string; originAnn: Rotatable | TextAnnotation; centerX: number; centerY: number
+    lastRotation: number
+  } | null>(null)
+  const textResizeDragRef = useRef<{
+    annId: string; originAnn: TextAnnotation; centerX: number; centerY: number
+    startDist: number; lastResult: TextAnnotation | null
   } | null>(null)
   const tabIdRef = useRef(tabId)
   const stageXRef = useRef(0)
@@ -212,6 +259,10 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
     fontSize,
     fontFamily,
     fontStyle,
+    shapeKind,
+    highlightOpacity,
+    textOutlineWidth,
+    textOutlineColor,
     addAnnotation,
     deleteAnnotation,
     nextNumberValue,
@@ -298,10 +349,35 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
         return
       }
 
+      const rotate = rotateDragRef.current
+      if (rotate) {
+        let deg = Math.atan2(imgY - rotate.centerY, imgX - rotate.centerX) * (180 / Math.PI) + 90
+        if (e.shiftKey) deg = Math.round(deg / 15) * 15
+        rotate.lastRotation = deg
+        setRotatePreview({ id: rotate.annId, rotation: rotate.lastRotation })
+        return
+      }
+
+      const textResize = textResizeDragRef.current
+      if (textResize) {
+        const dist = Math.max(1, Math.hypot(imgX - textResize.centerX, imgY - textResize.centerY))
+        const scale = dist / textResize.startDist
+        const newFontSize = Math.min(300, Math.max(6, Math.round(textResize.originAnn.fontSize * scale)))
+        textResize.lastResult = { ...textResize.originAnn, fontSize: newFontSize }
+        setResizePreview(textResize.lastResult)
+        return
+      }
+
       const resize = resizeDragRef.current
       if (!resize) return
-      const dx = imgX - resize.startImgX
-      const dy = imgY - resize.startImgY
+      let dx = imgX - resize.startImgX
+      let dy = imgY - resize.startImgY
+      const originRotation = (resize.originAnn as { rotation?: number }).rotation ?? 0
+      if (originRotation) {
+        const inv = rotateAround(0, 0, dx, dy, -originRotation)
+        dx = inv.x
+        dy = inv.y
+      }
       resize.lastResult = computeResize(resize.originAnn, resize.handle, dx, dy)
       setResizePreview(resize.lastResult)
     }
@@ -328,6 +404,23 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
       if (result) useEditorStore.getState().updateAnnotation(tabIdRef.current, result)
     }
 
+    const finalizeRotate = () => {
+      const rotate = rotateDragRef.current
+      if (!rotate) return
+      rotateDragRef.current = null
+      setRotatePreview(null)
+      useEditorStore.getState().updateAnnotation(tabIdRef.current, { ...rotate.originAnn, rotation: rotate.lastRotation })
+    }
+
+    const finalizeTextResize = () => {
+      const textResize = textResizeDragRef.current
+      if (!textResize) return
+      const result = textResize.lastResult
+      textResizeDragRef.current = null
+      setResizePreview(null)
+      if (result) useEditorStore.getState().updateAnnotation(tabIdRef.current, result)
+    }
+
     const onUp = (e: MouseEvent) => {
       if (isPanningRef.current && (e.button === 0 || e.button === 1)) {
         isPanningRef.current = false
@@ -336,6 +429,8 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
       if (e.button === 0) {
         finalizeAnnDrag()
         finalizeResize()
+        finalizeRotate()
+        finalizeTextResize()
       }
     }
 
@@ -377,8 +472,10 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
     if (textboxSession) {
       textboxCommittedRef.current = false
       requestAnimationFrame(() => {
-        textboxTextareaRef.current?.focus()
-        if (textboxSession.initialText) textboxTextareaRef.current?.select()
+        const el = textboxTextareaRef.current
+        el?.focus()
+        if (textboxSession.initialText) el?.select()
+        if (el) { el.style.height = 'auto'; el.style.height = `${el.scrollHeight}px` }
       })
     }
   }, [textboxSession])
@@ -399,11 +496,21 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
       if ((e.metaKey || e.ctrlKey) && (e.key === '=' || e.key === '+')) { e.preventDefault(); window.dispatchEvent(new CustomEvent('kakera-zoom', { detail: 'in' })) }
       if ((e.metaKey || e.ctrlKey) && e.key === '-') { e.preventDefault(); window.dispatchEvent(new CustomEvent('kakera-zoom', { detail: 'out' })) }
       if ((e.metaKey || e.ctrlKey) && e.key === '1') { e.preventDefault(); window.dispatchEvent(new CustomEvent('kakera-zoom', { detail: 'fit' })) }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'c' && activeTool === 'select' && selectedId) {
+        const tag = (document.activeElement as HTMLElement)?.tagName
+        if (tag === 'INPUT' || tag === 'TEXTAREA') return
+        const ann = annotations.find((a) => a.id === selectedId)
+        if (ann) {
+          clipboardAnnotationRef.current = { ...ann }
+          clipboardPasteOffsetRef.current = 0
+        }
+      }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'v') {
         const tag = (document.activeElement as HTMLElement)?.tagName
         if (tag === 'INPUT' || tag === 'TEXTAREA') return
         e.preventDefault()
-        pasteImageRef.current()
+        if (clipboardAnnotationRef.current) pasteClipboardAnnotationRef.current()
+        else pasteImageRef.current()
       }
       if (selectedId && activeTool === 'select' && (e.metaKey || e.ctrlKey) && (e.key === ']' || e.key === '[')) {
         e.preventDefault()
@@ -413,7 +520,7 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [selectedId, activeTool, tabId, deleteAnnotation, undo, redo, reorderAnnotation])
+  }, [selectedId, activeTool, tabId, deleteAnnotation, undo, redo, reorderAnnotation, annotations])
 
   useEffect(() => {
     const handle = (e: Event) => {
@@ -481,6 +588,20 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
     if (e.evt.button !== 0) return
     const { imgX, imgY } = toImgCoords(e.evt.clientX, e.evt.clientY)
     resizeDragRef.current = { annId: ann.id, originAnn: { ...ann }, handle, startImgX: imgX, startImgY: imgY, lastResult: null }
+  }
+
+  const startRotateDrag = (e: KonvaEventObject<MouseEvent>, ann: Rotatable | TextAnnotation, centerX: number, centerY: number) => {
+    e.cancelBubble = true
+    if (!containerRef.current || e.evt.button !== 0) return
+    rotateDragRef.current = { annId: ann.id, originAnn: { ...ann }, centerX, centerY, lastRotation: ann.rotation ?? 0 }
+  }
+
+  const startTextResizeDrag = (e: KonvaEventObject<MouseEvent>, ann: TextAnnotation, centerX: number, centerY: number) => {
+    e.cancelBubble = true
+    if (!containerRef.current || e.evt.button !== 0) return
+    const { imgX, imgY } = toImgCoords(e.evt.clientX, e.evt.clientY)
+    const startDist = Math.max(1, Math.hypot(imgX - centerX, imgY - centerY))
+    textResizeDragRef.current = { annId: ann.id, originAnn: { ...ann }, centerX, centerY, startDist, lastResult: null }
   }
 
   const dispatchZoom = useCallback((detail: string) => {
@@ -608,9 +729,21 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
       } else if (activeTool === 'textbox') {
         const x = Math.min(startX, currentX), y = Math.min(startY, currentY)
         const width = Math.abs(currentX - startX), height = Math.abs(currentY - startY)
-        setTextboxSession({ x, y, width, height, color: activeColor, sw: strokeWidth, fontSize, fontFamily, fontStyle, initialText: '' })
+        setTextboxSession({ x, y, width, height, color: activeColor, sw: strokeWidth, fontSize, fontFamily, fontStyle, outlineWidth: textOutlineWidth, outlineColor: textOutlineColor, rotation: 0, initialText: '' })
       } else if (activeTool === 'crop') {
         setCropRect({ x: Math.min(startX, currentX), y: Math.min(startY, currentY), width: Math.abs(currentX - startX), height: Math.abs(currentY - startY) })
+      } else if (activeTool === 'shape') {
+        addAnnotation(tabId, {
+          id: crypto.randomUUID(), type: 'shape', shapeKind, color: activeColor, strokeWidth,
+          x: Math.min(startX, currentX), y: Math.min(startY, currentY),
+          width: Math.abs(currentX - startX), height: Math.abs(currentY - startY),
+        })
+      } else if (activeTool === 'highlight') {
+        addAnnotation(tabId, {
+          id: crypto.randomUUID(), type: 'highlight', color: activeColor, opacity: highlightOpacity,
+          x: Math.min(startX, currentX), y: Math.min(startY, currentY),
+          width: Math.abs(currentX - startX), height: Math.abs(currentY - startY),
+        })
       }
     }
     setDrawing(null)
@@ -624,7 +757,11 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
     const te = textEditRef.current
     setTextEdit(null)
     if (te && value.trim()) {
-      addAnnotation(tabId, { id: crypto.randomUUID(), type: 'text', color: activeColor, fontSize, fontFamily, fontStyle, x: te.imageX, y: te.imageY, text: value.trim() })
+      addAnnotation(tabId, {
+        id: crypto.randomUUID(), type: 'text', color: activeColor, fontSize, fontFamily, fontStyle,
+        outlineWidth: textOutlineWidth, outlineColor: textOutlineColor,
+        x: te.imageX, y: te.imageY, text: value.trim(),
+      })
     }
   }
 
@@ -651,6 +788,7 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
       x: ann.x, y: ann.y, width: ann.width, height: ann.height,
       color: ann.color, sw: ann.strokeWidth,
       fontSize: ann.fontSize, fontFamily: ann.fontFamily, fontStyle: ann.fontStyle,
+      outlineWidth: ann.outlineWidth ?? 0, outlineColor: ann.outlineColor ?? '#000000', rotation: ann.rotation ?? 0,
       existingId: ann.id, initialText: ann.text,
     })
   }
@@ -659,22 +797,27 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
     if (textboxCommittedRef.current) return
     textboxCommittedRef.current = true
     const session = textboxSessionRef.current
+    const el = textboxTextareaRef.current
+    const renderedHeight = el ? el.getBoundingClientRect().height / effectiveScaleRef.current : null
     setTextboxSession(null)
     if (!session) return
     const text = value.trim()
+    const height = renderedHeight ? Math.max(session.height, renderedHeight) : session.height
     if (session.existingId) {
       if (text) {
         useEditorStore.getState().updateAnnotation(tabIdRef.current, {
           id: session.existingId, type: 'textbox', color: session.color, strokeWidth: session.sw,
           fontSize: session.fontSize, fontFamily: session.fontFamily, fontStyle: session.fontStyle,
-          x: session.x, y: session.y, width: session.width, height: session.height, text,
+          outlineWidth: session.outlineWidth, outlineColor: session.outlineColor, rotation: session.rotation,
+          x: session.x, y: session.y, width: session.width, height, text,
         })
       }
     } else if (text) {
       useEditorStore.getState().addAnnotation(tabIdRef.current, {
         id: crypto.randomUUID(), type: 'textbox', color: session.color, strokeWidth: session.sw,
         fontSize: session.fontSize, fontFamily: session.fontFamily, fontStyle: session.fontStyle,
-        x: session.x, y: session.y, width: session.width, height: session.height, text,
+        outlineWidth: session.outlineWidth, outlineColor: session.outlineColor, rotation: session.rotation,
+        x: session.x, y: session.y, width: session.width, height, text,
       })
     }
   }
@@ -785,10 +928,33 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
 
   pasteImageRef.current = pasteImage
 
+  const pasteClipboardAnnotation = () => {
+    const clip = clipboardAnnotationRef.current
+    if (!clip) return
+    clipboardPasteOffsetRef.current += 16
+    const offset = clipboardPasteOffsetRef.current
+    const newAnn = { ...applyMoveDelta(clip, offset, offset), id: crypto.randomUUID() }
+    addAnnotation(tabIdRef.current, newAnn)
+    skipToolResetRef.current = true
+    setActiveTool('select')
+    setSelectedId(newAnn.id)
+  }
+
+  pasteClipboardAnnotationRef.current = pasteClipboardAnnotation
+
+  const copySelectedAnnotation = () => {
+    if (!selectedId) return
+    const ann = annotations.find((a) => a.id === selectedId)
+    if (!ann) return
+    clipboardAnnotationRef.current = { ...ann }
+    clipboardPasteOffsetRef.current = 0
+  }
+
   // ── Cursor ────────────────────────────────────────────────────────
 
   const cursorMap: Record<string, string> = {
     move: 'grab', select: 'default', crop: 'crosshair', arrow: 'crosshair', rect: 'crosshair', draw: 'crosshair',
+    shape: 'crosshair', highlight: 'crosshair',
     text: 'text', textbox: 'crosshair', number: 'crosshair', blur: 'crosshair', zoom: 'zoom-in',
   }
   const cursor = (isPanning || isDraggingAnn) ? 'grabbing' : (cursorMap[activeTool] ?? 'default')
@@ -798,7 +964,11 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
   const isSel = (id: string) => selectedId === id && activeTool === 'select'
   const pd = (id: string) => dragPreview?.id === id ? { dx: dragPreview.dx, dy: dragPreview.dy } : { dx: 0, dy: 0 }
   // Return live annotation (resize preview if active, else committed)
-  const liveAnn = (ann: Annotation) => (resizePreview?.id === ann.id ? resizePreview : ann)
+  const liveAnn = (ann: Annotation) => {
+    if (resizePreview?.id === ann.id) return resizePreview
+    if (rotatePreview?.id === ann.id) return { ...ann, rotation: rotatePreview.rotation }
+    return ann
+  }
 
   const renderArrow = (ann: ArrowAnnotation) => {
     const a = liveAnn(ann) as ArrowAnnotation
@@ -825,7 +995,10 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
     return (
       <Rect
         key={ann.id} id={ann.id}
-        x={a.x + dx} y={a.y + dy} width={a.width} height={a.height}
+        x={a.x + dx + a.width / 2} y={a.y + dy + a.height / 2}
+        offsetX={a.width / 2} offsetY={a.height / 2}
+        rotation={a.rotation ?? 0}
+        width={a.width} height={a.height}
         stroke={isSel(ann.id) ? '#4fc3f7' : ann.color}
         strokeWidth={isSel(ann.id) ? ann.strokeWidth + 1.5 : ann.strokeWidth}
         fill="rgba(0,0,0,0.001)"
@@ -837,23 +1010,33 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
 
   const renderText = (ann: TextAnnotation) => {
     if (textEditAnn?.id === ann.id) return null  // hidden while editing inline
+    const a = liveAnn(ann) as TextAnnotation
     const { dx, dy } = pd(ann.id)
+    const outlineW = a.outlineWidth ?? 0
+    const box = measureTextBox(a.text, a.fontSize, a.fontFamily ?? 'system-ui, -apple-system, sans-serif', a.fontStyle ?? 'bold')
     return (
       <Text
         key={ann.id} id={ann.id}
-        x={ann.x + dx} y={ann.y + dy}
-        text={ann.text} fontSize={ann.fontSize}
-        fontFamily={ann.fontFamily ?? 'system-ui, -apple-system, sans-serif'}
-        fontStyle={ann.fontStyle ?? 'bold'}
-        fill={ann.color} shadowColor="black" shadowBlur={4} shadowOpacity={0.5}
-        stroke={isSel(ann.id) ? '#4fc3f7' : undefined}
-        strokeWidth={isSel(ann.id) ? 0.5 : undefined}
+        x={a.x + dx + box.width / 2} y={a.y + dy + box.height / 2}
+        offsetX={box.width / 2} offsetY={box.height / 2}
+        rotation={a.rotation ?? 0}
+        text={a.text} fontSize={a.fontSize}
+        fontFamily={a.fontFamily ?? 'system-ui, -apple-system, sans-serif'}
+        fontStyle={a.fontStyle ?? 'bold'}
+        fill={a.color}
+        stroke={outlineW > 0 ? (a.outlineColor ?? '#000000') : undefined}
+        strokeWidth={outlineW > 0 ? outlineW : undefined}
+        fillAfterStrokeEnabled={outlineW > 0}
+        shadowColor={isSel(ann.id) ? '#4fc3f7' : 'black'}
+        shadowBlur={isSel(ann.id) ? 10 : 4}
+        shadowOpacity={isSel(ann.id) ? 0.9 : 0.5}
         onClick={() => { if (activeTool === 'select') setSelectedId(ann.id) }}
         onMouseDown={(e) => {
           if (activeTool === 'select') startAnnDrag(e, ann)
           else if (activeTool === 'text') e.cancelBubble = true // don't create new text on top
         }}
         onDblClick={(e) => { if (activeTool === 'select' || activeTool === 'text') startEditText(e, ann) }}
+        ref={(node) => { if (node) textNodeRefs.current.set(ann.id, node); else textNodeRefs.current.delete(ann.id) }}
       />
     )
   }
@@ -905,14 +1088,17 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
     const a = liveAnn(ann) as BlurAnnotation | ImageAnnotation
     const { dx, dy } = pd(ann.id)
     const gx = a.x + dx, gy = a.y + dy
+    const rotation = a.rotation ?? 0
     return (
       <Group
         key={ann.id} id={ann.id}
-        x={gx} y={gy}
+        x={gx + a.width / 2} y={gy + a.height / 2}
+        offsetX={a.width / 2} offsetY={a.height / 2}
+        rotation={rotation}
         onClick={() => { if (activeTool === 'select') setSelectedId(ann.id) }}
         onMouseDown={(e) => { if (activeTool === 'select') startAnnDrag(e, ann) }}
       >
-        <Group clipFunc={ann.type === 'image' ? (ctx: Konva.Context) => { ctx.rect(-gx, -gy, natW, natH) } : undefined}>
+        <Group clipFunc={(ann.type === 'image' && rotation === 0) ? (ctx: Konva.Context) => { ctx.rect(-gx, -gy, natW, natH) } : undefined}>
           <KonvaImage image={rasterImg} x={0} y={0} width={a.width} height={a.height} />
         </Group>
         {isSel(ann.id) && (
@@ -930,6 +1116,9 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
     return (
       <Group
         key={ann.id} id={ann.id}
+        x={a.x + dx + a.width / 2} y={a.y + dy + a.height / 2}
+        offsetX={a.width / 2} offsetY={a.height / 2}
+        rotation={a.rotation ?? 0}
         onClick={() => { if (activeTool === 'select') setSelectedId(ann.id) }}
         onMouseDown={(e) => {
           if (activeTool === 'select') startAnnDrag(e, ann)
@@ -938,23 +1127,140 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
         onDblClick={(e) => { if (activeTool === 'select' || activeTool === 'textbox') startTextboxEdit(e, ann) }}
       >
         <Rect
-          x={a.x + dx} y={a.y + dy} width={a.width} height={a.height}
+          x={0} y={0} width={a.width} height={a.height}
           stroke={isSel(ann.id) ? '#4fc3f7' : ann.color}
           strokeWidth={isSel(ann.id) ? ann.strokeWidth + 1.5 : ann.strokeWidth}
           fill="rgba(0,0,0,0.001)"
         />
         {ann.text && (
           <Text
-            x={a.x + dx + pad} y={a.y + dy + pad}
+            x={pad} y={pad}
             width={Math.max(1, a.width - pad * 2)}
             text={ann.text}
             fontSize={ann.fontSize}
             fontFamily={ann.fontFamily ?? 'system-ui, -apple-system, sans-serif'}
             fontStyle={ann.fontStyle ?? 'bold'}
             fill={ann.color}
+            stroke={(ann.outlineWidth ?? 0) > 0 ? (ann.outlineColor ?? '#000000') : undefined}
+            strokeWidth={(ann.outlineWidth ?? 0) > 0 ? ann.outlineWidth : undefined}
+            fillAfterStrokeEnabled={(ann.outlineWidth ?? 0) > 0}
             wrap="word"
             listening={false}
           />
+        )}
+      </Group>
+    )
+  }
+
+  const SHAPE_NOMINAL_RADIUS = 50
+  const SHAPE_SIDES: Record<string, number> = { triangle: 3, diamond: 4, pentagon: 5, hexagon: 6, octagon: 8 }
+
+  const renderShape = (ann: ShapeAnnotation) => {
+    const a = liveAnn(ann) as ShapeAnnotation
+    const { dx, dy } = pd(ann.id)
+    const x = a.x + dx, y = a.y + dy
+    const stroke = isSel(ann.id) ? '#4fc3f7' : ann.color
+    const sw = isSel(ann.id) ? ann.strokeWidth + 1.5 : ann.strokeWidth
+    const onClick = () => { if (activeTool === 'select') setSelectedId(ann.id) }
+    const onMouseDown = (e: KonvaEventObject<MouseEvent>) => { if (activeTool === 'select') startAnnDrag(e, ann) }
+
+    if (ann.shapeKind === 'roundedRect') {
+      return (
+        <Rect key={ann.id} id={ann.id}
+          x={x + a.width / 2} y={y + a.height / 2}
+          offsetX={a.width / 2} offsetY={a.height / 2}
+          rotation={a.rotation ?? 0}
+          width={a.width} height={a.height}
+          cornerRadius={Math.min(a.width, a.height) * 0.18}
+          stroke={stroke} strokeWidth={sw} fill="rgba(0,0,0,0.001)"
+          onClick={onClick} onMouseDown={onMouseDown}
+        />
+      )
+    }
+    if (ann.shapeKind === 'ellipse') {
+      return (
+        <Ellipse key={ann.id} id={ann.id} x={x + a.width / 2} y={y + a.height / 2}
+          rotation={a.rotation ?? 0}
+          radiusX={a.width / 2} radiusY={a.height / 2}
+          stroke={stroke} strokeWidth={sw} fill="rgba(0,0,0,0.001)"
+          onClick={onClick} onMouseDown={onMouseDown}
+        />
+      )
+    }
+    if (ann.shapeKind === 'speechBubble') {
+      return (
+        <Shape key={ann.id} id={ann.id}
+          x={x + a.width / 2} y={y + a.height / 2}
+          offsetX={a.width / 2} offsetY={a.height / 2}
+          rotation={a.rotation ?? 0}
+          sceneFunc={(ctx, shape) => {
+            const w = a.width, h = a.height
+            const r = Math.min(w, h) * 0.15
+            const bodyH = h - h * 0.18
+            ctx.beginPath()
+            ctx.moveTo(r, 0)
+            ctx.lineTo(w - r, 0)
+            ctx.quadraticCurveTo(w, 0, w, r)
+            ctx.lineTo(w, bodyH - r)
+            ctx.quadraticCurveTo(w, bodyH, w - r, bodyH)
+            ctx.lineTo(w * 0.4, bodyH)
+            ctx.lineTo(w * 0.22, h)
+            ctx.lineTo(w * 0.22, bodyH)
+            ctx.lineTo(r, bodyH)
+            ctx.quadraticCurveTo(0, bodyH, 0, bodyH - r)
+            ctx.lineTo(0, r)
+            ctx.quadraticCurveTo(0, 0, r, 0)
+            ctx.closePath()
+            ctx.fillStrokeShape(shape)
+          }}
+          stroke={stroke} strokeWidth={sw} fill="rgba(0,0,0,0.001)"
+          onClick={onClick} onMouseDown={onMouseDown}
+        />
+      )
+    }
+
+    // Polygon-based shapes: drawn at a fixed nominal radius, then non-uniformly
+    // scaled to fit the box the user dragged out.
+    const scaleX = a.width / (SHAPE_NOMINAL_RADIUS * 2)
+    const scaleY = a.height / (SHAPE_NOMINAL_RADIUS * 2)
+    return (
+      <Group key={ann.id} id={ann.id} x={x + a.width / 2} y={y + a.height / 2} scaleX={scaleX} scaleY={scaleY}
+        rotation={a.rotation ?? 0}
+        onClick={onClick} onMouseDown={onMouseDown}
+      >
+        {ann.shapeKind === 'star5' || ann.shapeKind === 'star6' ? (
+          <Star
+            numPoints={ann.shapeKind === 'star5' ? 5 : 6}
+            innerRadius={SHAPE_NOMINAL_RADIUS * 0.5} outerRadius={SHAPE_NOMINAL_RADIUS}
+            stroke={stroke} strokeWidth={sw} strokeScaleEnabled={false}
+            fill="rgba(0,0,0,0.001)"
+          />
+        ) : (
+          <RegularPolygon
+            sides={SHAPE_SIDES[ann.shapeKind] ?? 3} radius={SHAPE_NOMINAL_RADIUS}
+            stroke={stroke} strokeWidth={sw} strokeScaleEnabled={false}
+            fill="rgba(0,0,0,0.001)"
+          />
+        )}
+      </Group>
+    )
+  }
+
+  const renderHighlight = (ann: HighlightAnnotation) => {
+    const a = liveAnn(ann) as HighlightAnnotation
+    const { dx, dy } = pd(ann.id)
+    return (
+      <Group
+        key={ann.id} id={ann.id}
+        x={a.x + dx + a.width / 2} y={a.y + dy + a.height / 2}
+        offsetX={a.width / 2} offsetY={a.height / 2}
+        rotation={a.rotation ?? 0}
+        onClick={() => { if (activeTool === 'select') setSelectedId(ann.id) }}
+        onMouseDown={(e) => { if (activeTool === 'select') startAnnDrag(e, ann) }}
+      >
+        <Rect width={a.width} height={a.height} fill={ann.color} opacity={ann.opacity} />
+        {isSel(ann.id) && (
+          <Rect width={a.width} height={a.height} stroke="#4fc3f7" strokeWidth={1.5} fill="transparent" listening={false} />
         )}
       </Group>
     )
@@ -964,6 +1270,8 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
     switch (ann.type) {
       case 'arrow': return renderArrow(ann)
       case 'draw': return renderFreehand(ann)
+      case 'shape': return renderShape(ann)
+      case 'highlight': return renderHighlight(ann)
       case 'rect': return renderRect(ann)
       case 'text': return renderText(ann)
       case 'textbox': return renderTextBox(ann)
@@ -1003,25 +1311,91 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
       )
     }
 
-    if (a.type === 'rect' || a.type === 'blur' || a.type === 'textbox' || a.type === 'image') {
-      const r = a as { x: number; y: number; width: number; height: number }
-      const corners = [
-        { id: 'nw', x: r.x + dx, y: r.y + dy },
-        { id: 'ne', x: r.x + r.width + dx, y: r.y + dy },
-        { id: 'sw', x: r.x + dx, y: r.y + r.height + dy },
-        { id: 'se', x: r.x + r.width + dx, y: r.y + r.height + dy },
+    if (hasRotation(a)) {
+      const cx = a.x + dx + a.width / 2
+      const cy = a.y + dy + a.height / 2
+      const rot = a.rotation ?? 0
+      const localCorners = [
+        { id: 'nw', lx: -a.width / 2, ly: -a.height / 2 },
+        { id: 'ne', lx: a.width / 2, ly: -a.height / 2 },
+        { id: 'sw', lx: -a.width / 2, ly: a.height / 2 },
+        { id: 'se', lx: a.width / 2, ly: a.height / 2 },
       ]
+      const rotateGap = 26 / effectiveScale
+      const rotateHandlePoint = rotateAround(cx, cy, 0, -a.height / 2 - rotateGap, rot)
+      const rotateLineEnd = rotateAround(cx, cy, 0, -a.height / 2, rot)
       return (
         <>
-          {corners.map(c => (
-            <Rect
-              key={`h-${c.id}`}
-              x={c.x - R} y={c.y - R} width={R * 2} height={R * 2}
-              fill="white" stroke="#4fc3f7" strokeWidth={SW}
-              hitStrokeWidth={R}
-              onMouseDown={(e) => startResizeDrag(e, ann, c.id)}
-            />
-          ))}
+          {localCorners.map((c) => {
+            const p = rotateAround(cx, cy, c.lx, c.ly, rot)
+            return (
+              <Rect
+                key={`h-${c.id}`}
+                x={p.x - R} y={p.y - R} width={R * 2} height={R * 2}
+                rotation={rot}
+                fill="white" stroke="#4fc3f7" strokeWidth={SW}
+                hitStrokeWidth={R * 2}
+                onMouseDown={(e) => startResizeDrag(e, ann, c.id)}
+              />
+            )
+          })}
+          <Line
+            points={[rotateLineEnd.x, rotateLineEnd.y, rotateHandlePoint.x, rotateHandlePoint.y]}
+            stroke="#4fc3f7" strokeWidth={SW} listening={false}
+          />
+          <Circle
+            x={rotateHandlePoint.x} y={rotateHandlePoint.y} radius={R * 1.1}
+            fill="#4fc3f7" stroke="white" strokeWidth={SW}
+            hitStrokeWidth={R * 2}
+            onMouseDown={(e) => startRotateDrag(e, ann as Rotatable, cx, cy)}
+          />
+        </>
+      )
+    }
+
+    if (a.type === 'text') {
+      const ta = a as TextAnnotation
+      const liveNode = textNodeRefs.current.get(ta.id)
+      const box = liveNode
+        ? { width: liveNode.width(), height: liveNode.height() }
+        : measureTextBox(ta.text, ta.fontSize, ta.fontFamily ?? 'system-ui, -apple-system, sans-serif', ta.fontStyle ?? 'bold')
+      const cx = ta.x + dx + box.width / 2
+      const cy = ta.y + dy + box.height / 2
+      const rot = ta.rotation ?? 0
+      const localCorners = [
+        { id: 'nw', lx: -box.width / 2, ly: -box.height / 2 },
+        { id: 'ne', lx: box.width / 2, ly: -box.height / 2 },
+        { id: 'sw', lx: -box.width / 2, ly: box.height / 2 },
+        { id: 'se', lx: box.width / 2, ly: box.height / 2 },
+      ]
+      const rotateGap = 26 / effectiveScale
+      const rotateHandlePoint = rotateAround(cx, cy, 0, -box.height / 2 - rotateGap, rot)
+      const rotateLineEnd = rotateAround(cx, cy, 0, -box.height / 2, rot)
+      return (
+        <>
+          {localCorners.map((c) => {
+            const p = rotateAround(cx, cy, c.lx, c.ly, rot)
+            return (
+              <Rect
+                key={`h-${c.id}`}
+                x={p.x - R} y={p.y - R} width={R * 2} height={R * 2}
+                rotation={rot}
+                fill="white" stroke="#4fc3f7" strokeWidth={SW}
+                hitStrokeWidth={R * 2}
+                onMouseDown={(e) => startTextResizeDrag(e, ta, cx, cy)}
+              />
+            )
+          })}
+          <Line
+            points={[rotateLineEnd.x, rotateLineEnd.y, rotateHandlePoint.x, rotateHandlePoint.y]}
+            stroke="#4fc3f7" strokeWidth={SW} listening={false}
+          />
+          <Circle
+            x={rotateHandlePoint.x} y={rotateHandlePoint.y} radius={R * 1.1}
+            fill="#4fc3f7" stroke="white" strokeWidth={SW}
+            hitStrokeWidth={R * 2}
+            onMouseDown={(e) => startRotateDrag(e, ta, cx, cy)}
+          />
         </>
       )
     }
@@ -1074,11 +1448,19 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
         />
       )
     }
-    if (activeTool === 'textbox') {
+    if (activeTool === 'textbox' || activeTool === 'shape') {
       return (
         <Rect x={Math.min(startX, currentX)} y={Math.min(startY, currentY)}
           width={Math.abs(currentX - startX)} height={Math.abs(currentY - startY)}
           stroke={activeColor} strokeWidth={strokeWidth} fill="transparent" dash={[6, 3]} opacity={0.75} listening={false}
+        />
+      )
+    }
+    if (activeTool === 'highlight') {
+      return (
+        <Rect x={Math.min(startX, currentX)} y={Math.min(startY, currentY)}
+          width={Math.abs(currentX - startX)} height={Math.abs(currentY - startY)}
+          fill={activeColor} opacity={highlightOpacity * 0.7} listening={false}
         />
       )
     }
@@ -1153,6 +1535,7 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
             fontWeight: fontStyle.includes('bold') ? 'bold' : 'normal',
             fontStyle: fontStyle.includes('italic') ? 'italic' : 'normal',
             color: activeColor,
+            WebkitTextStroke: textOutlineWidth > 0 ? `${textOutlineWidth}px ${textOutlineColor}` : undefined,
             background: 'rgba(0,0,0,0.18)', border: `1.5px solid ${activeColor}`,
             borderRadius: 3, outline: 'none', padding: '2px 5px', userSelect: 'text',
           }}
@@ -1179,6 +1562,7 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
             fontWeight: (textEditAnn.fontStyle ?? 'bold').includes('bold') ? 'bold' : 'normal',
             fontStyle: (textEditAnn.fontStyle ?? '').includes('italic') ? 'italic' : 'normal',
             color: textEditAnn.color,
+            WebkitTextStroke: (textEditAnn.outlineWidth ?? 0) > 0 ? `${textEditAnn.outlineWidth}px ${textEditAnn.outlineColor ?? '#000000'}` : undefined,
             background: 'rgba(0,0,0,0.18)',
             border: `1.5px solid ${textEditAnn.color}`,
             borderRadius: 3,
@@ -1210,6 +1594,7 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
             fontWeight: textboxSession.fontStyle.includes('bold') ? 'bold' : 'normal',
             fontStyle: textboxSession.fontStyle.includes('italic') ? 'italic' : 'normal',
             color: textboxSession.color,
+            WebkitTextStroke: textboxSession.outlineWidth > 0 ? `${textboxSession.outlineWidth}px ${textboxSession.outlineColor}` : undefined,
             background: 'rgba(0,0,0,0.18)',
             border: `1.5px solid ${textboxSession.color}`,
             borderRadius: 3,
@@ -1219,6 +1604,11 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
             userSelect: 'text',
             lineHeight: 1.3,
             overflow: 'hidden',
+          }}
+          onInput={(e) => {
+            const el = e.currentTarget
+            el.style.height = 'auto'
+            el.style.height = `${el.scrollHeight}px`
           }}
           onKeyDown={(e) => {
             if (e.key === 'Escape') { textboxCommittedRef.current = true; setTextboxSession(null) }
@@ -1245,6 +1635,10 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
                 <span>{t.sendToBack}</span><span className="ctx-kbd">Ctrl+Shift+[</span>
               </button>
               <div className="ctx-divider" />
+              <button className="ctx-item" onClick={() => { copySelectedAnnotation(); closeCtxMenu() }}>
+                <span>{t.copyElement}</span><span className="ctx-kbd">Ctrl+C</span>
+              </button>
+              <div className="ctx-divider" />
             </>
           )}
           <div className="ctx-menu-section">{t.toolZoom}</div>
@@ -1261,7 +1655,7 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
             <span>{t.zoomFit}</span><span className="ctx-kbd">Ctrl+1</span>
           </button>
           <div className="ctx-divider" />
-          <button className="ctx-item" onClick={() => { pasteImage(); closeCtxMenu() }}>
+          <button className="ctx-item" onClick={() => { (clipboardAnnotationRef.current ? pasteClipboardAnnotation : pasteImage)(); closeCtxMenu() }}>
             <span>{t.paste}</span><span className="ctx-kbd">Ctrl+V</span>
           </button>
           {(onCopy || onSave) && <div className="ctx-divider" />}

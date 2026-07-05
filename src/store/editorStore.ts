@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { ScreenshotData, Annotation, ToolType } from '../types'
+import type { ScreenshotData, Annotation, ToolType, ShapeKind } from '../types'
 
 const MAX_HISTORY = 50
 
@@ -61,6 +61,10 @@ interface EditorStore {
   fontFamily: string
   fontStyle: string
   selectedId: string | null
+  shapeKind: ShapeKind
+  highlightOpacity: number
+  textOutlineWidth: number
+  textOutlineColor: string
 
   addTab: (screenshot: ScreenshotData, captureType: Tab['captureType']) => string
   closeTab: (id: string) => void
@@ -77,6 +81,10 @@ interface EditorStore {
   setFontFamily: (f: string) => void
   setFontStyle: (s: string) => void
   setSelectedId: (id: string | null) => void
+  setShapeKind: (k: ShapeKind) => void
+  setHighlightOpacity: (o: number) => void
+  setTextOutlineWidth: (w: number) => void
+  setTextOutlineColor: (c: string) => void
 
   addAnnotation: (tabId: string, annotation: Annotation) => void
   updateAnnotation: (tabId: string, annotation: Annotation) => void
@@ -104,6 +112,10 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   fontFamily: 'system-ui, -apple-system, sans-serif',
   fontStyle: 'bold',
   selectedId: null,
+  shapeKind: 'roundedRect',
+  highlightOpacity: 0.4,
+  textOutlineWidth: 0,
+  textOutlineColor: '#000000',
 
   addTab: (screenshot, captureType) => {
     const id = crypto.randomUUID()
@@ -150,6 +162,10 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   setFontFamily: (f) => set({ fontFamily: f }),
   setFontStyle: (s) => set({ fontStyle: s }),
   setSelectedId: (id) => set({ selectedId: id }),
+  setShapeKind: (k) => set({ shapeKind: k }),
+  setHighlightOpacity: (o) => set({ highlightOpacity: o }),
+  setTextOutlineWidth: (w) => set({ textOutlineWidth: w }),
+  setTextOutlineColor: (c) => set({ textOutlineColor: c }),
 
   addAnnotation: (tabId, annotation) => {
     set((state) => ({

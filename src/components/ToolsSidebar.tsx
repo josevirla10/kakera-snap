@@ -1,6 +1,33 @@
+import { useEffect, useRef, useState } from 'react'
 import { useEditorStore } from '../store/editorStore'
 import { useLanguage } from '../context/LanguageContext'
-import type { ToolType, Annotation } from '../types'
+import type { ToolType, Annotation, ShapeKind } from '../types'
+
+const SHAPE_LABELS: Record<ShapeKind, { en: string; es: string }> = {
+  roundedRect: { en: 'Rounded rectangle', es: 'Rectángulo redondeado' },
+  ellipse: { en: 'Ellipse', es: 'Óvalo' },
+  triangle: { en: 'Triangle', es: 'Triángulo' },
+  diamond: { en: 'Diamond', es: 'Rombo' },
+  pentagon: { en: 'Pentagon', es: 'Pentágono' },
+  hexagon: { en: 'Hexagon', es: 'Hexágono' },
+  octagon: { en: 'Octagon', es: 'Octágono' },
+  star5: { en: '5-point star', es: 'Estrella de 5 puntas' },
+  star6: { en: '6-point star', es: 'Estrella de 6 puntas' },
+  speechBubble: { en: 'Speech bubble', es: 'Globo de diálogo' },
+}
+
+const SHAPE_OPTIONS: { kind: ShapeKind; icon: React.ReactNode }[] = [
+  { kind: 'roundedRect', icon: <rect x="3" y="5" width="18" height="14" rx="4"/> },
+  { kind: 'ellipse', icon: <ellipse cx="12" cy="12" rx="9" ry="6"/> },
+  { kind: 'triangle', icon: <polygon points="12,4 21,20 3,20"/> },
+  { kind: 'diamond', icon: <polygon points="12,3 21,12 12,21 3,12"/> },
+  { kind: 'pentagon', icon: <polygon points="12,3 21,9.5 17.5,20 6.5,20 3,9.5"/> },
+  { kind: 'hexagon', icon: <polygon points="7,3 17,3 22,12 17,21 7,21 2,12"/> },
+  { kind: 'octagon', icon: <polygon points="8,3 16,3 21,8 21,16 16,21 8,21 3,16 3,8"/> },
+  { kind: 'star5', icon: <polygon points="12,2 14.9,9 22,9.3 16.5,13.9 18.4,21 12,17 5.6,21 7.5,13.9 2,9.3 9.1,9"/> },
+  { kind: 'star6', icon: <><polygon points="12,3 20,17 4,17"/><polygon points="12,21 4,7 20,7"/></> },
+  { kind: 'speechBubble', icon: <path d="M4 4h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9l-4 4v-4H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z"/> },
+]
 
 const PALETTE = [
   '#ef4444',
@@ -14,7 +41,7 @@ const PALETTE = [
 ]
 
 const STROKE_WIDTHS = [2, 4, 7] as const
-const FONT_SIZES = [12, 14, 16, 18, 24, 32, 48] as const
+const OUTLINE_WIDTHS = [0, 1, 2, 3, 4] as const
 const FONTS: { label: string; value: string }[] = [
   { label: 'Sans',   value: 'system-ui, -apple-system, sans-serif' },
   { label: 'Serif',  value: 'Georgia, Times New Roman, serif' },
@@ -43,17 +70,44 @@ function ToolButton({ tool: _tool, active, onClick, title, children }: ToolButto
 }
 
 export function ToolsSidebar() {
-  const { t } = useLanguage()
+  const { t, lang } = useLanguage()
   const {
     activeTool, activeColor, strokeWidth, fontSize, fontFamily, fontStyle,
+    shapeKind, highlightOpacity, textOutlineWidth, textOutlineColor,
     selectedId, activeTabId, tabs,
     setActiveTool, setActiveColor, setStrokeWidth, setFontSize, setFontFamily, setFontStyle,
+    setShapeKind, setHighlightOpacity, setTextOutlineWidth, setTextOutlineColor,
     updateAnnotation,
   } = useEditorStore()
+
+  const [showShapePicker, setShowShapePicker] = useState(false)
+  const [shapePickerPos, setShapePickerPos] = useState<{ top: number; left: number } | null>(null)
+  const shapePickerRef = useRef<HTMLDivElement>(null)
+
+  const toggleShapePicker = () => {
+    if (!showShapePicker && shapePickerRef.current) {
+      const rect = shapePickerRef.current.getBoundingClientRect()
+      setShapePickerPos({ top: rect.top, left: rect.right + 6 })
+    }
+    setShowShapePicker((v) => !v)
+  }
+
+  useEffect(() => {
+    if (!showShapePicker) return
+    const onClickOutside = (e: MouseEvent) => {
+      if (shapePickerRef.current && !shapePickerRef.current.contains(e.target as Node)) {
+        setShowShapePicker(false)
+      }
+    }
+    window.addEventListener('mousedown', onClickOutside)
+    return () => window.removeEventListener('mousedown', onClickOutside)
+  }, [showShapePicker])
 
   const activeTab = tabs.find(t => t.id === activeTabId)
   const selectedAnn = selectedId ? activeTab?.annotations.find(a => a.id === selectedId) : null
   const selectedHasStroke = selectedAnn && 'strokeWidth' in selectedAnn
+  const selectedIsHighlight = selectedAnn?.type === 'highlight'
+  const selectedHasFontSize = selectedAnn && 'fontSize' in selectedAnn
 
   const handleStrokeWidth = (w: number) => {
     setStrokeWidth(w)
@@ -62,17 +116,80 @@ export function ToolsSidebar() {
     }
   }
 
-  const isBold = fontStyle.includes('bold')
-  const isItalic = fontStyle.includes('italic')
+  const handleFontSize = (s: number) => {
+    setFontSize(s)
+    if (selectedHasFontSize && activeTabId && selectedAnn) {
+      updateAnnotation(activeTabId, { ...selectedAnn, fontSize: s } as Annotation)
+    }
+  }
+
+  const [fontSizeDraft, setFontSizeDraft] = useState<string | null>(null)
+
+  const commitFontSizeDraft = () => {
+    if (fontSizeDraft === null) return
+    const v = Number(fontSizeDraft)
+    if (!Number.isNaN(v) && v > 0) handleFontSize(Math.min(300, Math.max(6, Math.round(v))))
+    setFontSizeDraft(null)
+  }
+
+  const applyFontStyle = (style: string) => {
+    setFontStyle(style)
+    if (selectedHasFontSize && activeTabId && selectedAnn) {
+      updateAnnotation(activeTabId, { ...selectedAnn, fontStyle: style } as Annotation)
+    }
+  }
+
+  const handleFontFamily = (f: string) => {
+    setFontFamily(f)
+    if (selectedHasFontSize && activeTabId && selectedAnn) {
+      updateAnnotation(activeTabId, { ...selectedAnn, fontFamily: f } as Annotation)
+    }
+  }
+
+  const handleOutlineWidth = (w: number) => {
+    setTextOutlineWidth(w)
+    if (selectedHasFontSize && activeTabId && selectedAnn) {
+      updateAnnotation(activeTabId, { ...selectedAnn, outlineWidth: w } as Annotation)
+    }
+  }
+
+  const handleOutlineColor = (c: string) => {
+    setTextOutlineColor(c)
+    if (selectedHasFontSize && activeTabId && selectedAnn) {
+      updateAnnotation(activeTabId, { ...selectedAnn, outlineColor: c } as Annotation)
+    }
+  }
+
+  const handleHighlightOpacity = (o: number) => {
+    setHighlightOpacity(o)
+    if (selectedIsHighlight && activeTabId && selectedAnn) {
+      updateAnnotation(activeTabId, { ...selectedAnn, opacity: o } as Annotation)
+    }
+  }
+
+  const pickShape = (kind: ShapeKind) => {
+    setShapeKind(kind)
+    setActiveTool('shape')
+    setShowShapePicker(false)
+  }
+
+  const displayFontSize = selectedHasFontSize ? (selectedAnn as unknown as { fontSize: number }).fontSize : fontSize
+  const displayFontStyle = selectedHasFontSize ? (selectedAnn as unknown as { fontStyle: string }).fontStyle : fontStyle
+  const displayFontFamily = selectedHasFontSize ? (selectedAnn as unknown as { fontFamily: string }).fontFamily : fontFamily
+  const displayOutlineWidth = selectedHasFontSize ? (selectedAnn as unknown as { outlineWidth?: number }).outlineWidth ?? 0 : textOutlineWidth
+  const displayOutlineColor = selectedHasFontSize ? (selectedAnn as unknown as { outlineColor?: string }).outlineColor ?? '#000000' : textOutlineColor
+
+  const isBold = displayFontStyle.includes('bold')
+  const isItalic = displayFontStyle.includes('italic')
 
   const toggleBold = () => {
-    if (isBold) setFontStyle(isItalic ? 'italic' : 'normal')
-    else setFontStyle(isItalic ? 'bold italic' : 'bold')
+    if (isBold) applyFontStyle(isItalic ? 'italic' : 'normal')
+    else applyFontStyle(isItalic ? 'bold italic' : 'bold')
   }
 
   const toggleItalic = () => {
-    if (isItalic) setFontStyle(isBold ? 'bold' : 'normal')
-    else setFontStyle(isBold ? 'bold italic' : 'italic')
+    if (isItalic) applyFontStyle(isBold ? 'bold' : 'normal')
+    else applyFontStyle(isBold ? 'bold italic' : 'italic')
   }
 
   return (
@@ -105,6 +222,39 @@ export function ToolsSidebar() {
         <ToolButton tool="rect" active={activeTool === 'rect'} onClick={() => setActiveTool('rect')} title={`${t.toolRect} (R)`}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
             <rect x="4" y="6" width="16" height="12" rx="1"/>
+          </svg>
+        </ToolButton>
+
+        <div className="shape-tool-wrap" ref={shapePickerRef}>
+          <ToolButton tool="shape" active={activeTool === 'shape'} onClick={toggleShapePicker} title={`${t.toolShape} (F)`}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M9 3 4 10h10z"/>
+              <rect x="13" y="13" width="8" height="8" rx="1.5"/>
+              <circle cx="5" cy="17" r="3.5"/>
+            </svg>
+          </ToolButton>
+          {showShapePicker && shapePickerPos && (
+            <div className="shape-picker" style={{ top: shapePickerPos.top, left: shapePickerPos.left }}>
+              {SHAPE_OPTIONS.map(({ kind, icon }) => (
+                <button
+                  key={kind}
+                  className={`shape-picker-item${activeTool === 'shape' && shapeKind === kind ? ' shape-picker-item-active' : ''}`}
+                  onClick={() => pickShape(kind)}
+                  title={SHAPE_LABELS[kind][lang]}
+                >
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+                    {icon}
+                  </svg>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <ToolButton tool="highlight" active={activeTool === 'highlight'} onClick={() => setActiveTool('highlight')} title={`${t.toolHighlight} (H)`}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+            <path d="m9 11-6 6v3h9l3-3"/>
+            <path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/>
           </svg>
         </ToolButton>
 
@@ -156,7 +306,7 @@ export function ToolsSidebar() {
       <div className="sidebar-divider"/>
 
       {/* Stroke width (arrow + rect) */}
-      {(activeTool === 'arrow' || activeTool === 'rect' || activeTool === 'textbox' || activeTool === 'draw' || selectedHasStroke) && (
+      {(activeTool === 'arrow' || activeTool === 'rect' || activeTool === 'textbox' || activeTool === 'draw' || activeTool === 'shape' || selectedHasStroke) && (
         <>
           <div className="sidebar-section sidebar-strokes">
             {STROKE_WIDTHS.map((w) => (
@@ -174,26 +324,43 @@ export function ToolsSidebar() {
         </>
       )}
 
+      {/* Highlight opacity */}
+      {(activeTool === 'highlight' || selectedIsHighlight) && (
+        <>
+          <div className="sidebar-section">
+            <input
+              type="range" min={0.1} max={1} step={0.05}
+              value={selectedIsHighlight ? (selectedAnn as { opacity: number }).opacity : highlightOpacity}
+              onChange={(e) => handleHighlightOpacity(Number(e.target.value))}
+              className="opacity-slider"
+            />
+            <span className="text-size-val">
+              {Math.round((selectedIsHighlight ? (selectedAnn as { opacity: number }).opacity : highlightOpacity) * 100)}%
+            </span>
+          </div>
+          <div className="sidebar-divider"/>
+        </>
+      )}
+
       {/* Text controls */}
-      {(activeTool === 'text' || activeTool === 'textbox') && (
+      {(activeTool === 'text' || activeTool === 'textbox' || selectedHasFontSize) && (
         <>
           {/* Font size */}
           <div className="sidebar-section">
             <div className="text-size-row">
-              <button className="text-size-btn" onClick={() => setFontSize(Math.max(10, fontSize - 2))}>−</button>
-              <span className="text-size-val">{fontSize}</span>
-              <button className="text-size-btn" onClick={() => setFontSize(Math.min(72, fontSize + 2))}>+</button>
-            </div>
-            <div className="text-size-presets">
-              {FONT_SIZES.map(s => (
-                <button
-                  key={s}
-                  className={`text-preset-btn${fontSize === s ? ' text-preset-active' : ''}`}
-                  onClick={() => setFontSize(s)}
-                >
-                  {s}
-                </button>
-              ))}
+              <button className="text-size-btn" onClick={() => handleFontSize(Math.max(6, displayFontSize - 2))}>−</button>
+              <input
+                type="number" min={6} max={300} className="text-size-input"
+                value={fontSizeDraft ?? String(displayFontSize)}
+                onChange={(e) => {
+                  setFontSizeDraft(e.target.value)
+                  const v = Number(e.target.value)
+                  if (!Number.isNaN(v) && v > 0) handleFontSize(v)
+                }}
+                onBlur={commitFontSizeDraft}
+                onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }}
+              />
+              <button className="text-size-btn" onClick={() => handleFontSize(Math.min(300, displayFontSize + 2))}>+</button>
             </div>
           </div>
 
@@ -220,15 +387,62 @@ export function ToolsSidebar() {
             {FONTS.map(f => (
               <button
                 key={f.value}
-                className={`font-btn${fontFamily === f.value ? ' font-btn-active' : ''}`}
+                className={`font-btn${displayFontFamily === f.value ? ' font-btn-active' : ''}`}
                 style={{ fontFamily: f.value }}
-                onClick={() => setFontFamily(f.value)}
+                onClick={() => handleFontFamily(f.value)}
                 title={f.value}
               >
                 {f.label}
               </button>
             ))}
           </div>
+
+          {/* Text outline */}
+          <div className="sidebar-section sidebar-strokes">
+            {OUTLINE_WIDTHS.map((w) => (
+              <button
+                key={w}
+                className={`stroke-btn${displayOutlineWidth === w ? ' stroke-active' : ''}`}
+                onClick={() => handleOutlineWidth(w)}
+                title={w === 0 ? (lang === 'es' ? 'Sin contorno' : 'No outline') : `${w}px`}
+              >
+                {w === 0
+                  ? <span style={{ fontSize: 11, lineHeight: 1 }}>✕</span>
+                  : <span style={{ display: 'block', height: w, background: 'currentColor', borderRadius: w, width: 20 }} />}
+              </button>
+            ))}
+          </div>
+          {displayOutlineWidth > 0 && (
+            <div className="sidebar-section sidebar-colors" style={{ marginTop: 2 }}>
+              <button
+                className={`color-swatch${displayOutlineColor === '#000000' ? ' color-active' : ''}`}
+                style={{ background: '#000000' }}
+                onClick={() => handleOutlineColor('#000000')}
+                title={lang === 'es' ? 'Negro' : 'Black'}
+              />
+              <button
+                className={`color-swatch${displayOutlineColor === '#ffffff' ? ' color-active' : ''}`}
+                style={{ background: '#ffffff' }}
+                onClick={() => handleOutlineColor('#ffffff')}
+                title={lang === 'es' ? 'Blanco' : 'White'}
+              />
+              <label className="color-custom" title={lang === 'es' ? 'Color personalizado' : 'Custom color'}>
+                <input
+                  type="color"
+                  value={displayOutlineColor}
+                  onChange={(e) => handleOutlineColor(e.target.value)}
+                  style={{ opacity: 0, position: 'absolute', width: 0, height: 0 }}
+                />
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" width="16" height="16">
+                  <circle cx="12" cy="12" r="9"/>
+                  <path d="M12 3a9 9 0 0 1 9 9" stroke="red"/>
+                  <path d="M21 12a9 9 0 0 1-9 9" stroke="blue"/>
+                  <path d="M12 21a9 9 0 0 1-9-9" stroke="green"/>
+                  <path d="M3 12a9 9 0 0 1 9-9" stroke="orange"/>
+                </svg>
+              </label>
+            </div>
+          )}
 
           <div className="sidebar-divider"/>
         </>

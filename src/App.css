@@ -376,34 +376,28 @@ body {
   user-select: none;
 }
 
-.text-size-presets {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 3px;
-  justify-content: center;
-}
-
-.text-preset-btn {
-  height: 18px;
-  padding: 0 4px;
-  border-radius: 3px;
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--text-muted);
-  font-size: 10px;
-  cursor: pointer;
-  transition: background 0.1s, color 0.1s;
-}
-
-.text-preset-btn:hover {
-  background: var(--bg-elevated);
+.text-size-input {
+  width: 34px;
+  font-size: 11px;
   color: var(--text-primary);
+  text-align: center;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 2px 0;
+  outline: none;
+  font-family: inherit;
+  -moz-appearance: textfield;
 }
 
-.text-preset-active {
-  border-color: rgba(124, 92, 252, 0.5);
-  background: rgba(124, 92, 252, 0.18);
-  color: var(--accent);
+.text-size-input::-webkit-outer-spin-button,
+.text-size-input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.text-size-input:focus {
+  border-color: var(--accent);
 }
 
 .text-style-btn {
@@ -458,6 +452,62 @@ body {
   border-color: rgba(124, 92, 252, 0.5);
   background: rgba(124, 92, 252, 0.18);
   color: var(--accent);
+}
+
+/* Shape picker flyout */
+.shape-tool-wrap {
+  position: relative;
+}
+
+.shape-picker {
+  position: fixed;
+  z-index: 20;
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 4px;
+  padding: 6px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  width: 190px;
+}
+
+.shape-picker-item {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: background 0.1s, color 0.1s, border-color 0.1s;
+}
+
+.shape-picker-item svg {
+  width: 18px;
+  height: 18px;
+}
+
+.shape-picker-item:hover {
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+}
+
+.shape-picker-item-active {
+  background: rgba(124, 92, 252, 0.18);
+  border-color: rgba(124, 92, 252, 0.5);
+  color: var(--accent);
+}
+
+/* Highlight opacity slider */
+.opacity-slider {
+  width: 100%;
+  accent-color: var(--accent);
+  cursor: pointer;
 }
 
 /* Crop confirm/cancel */
