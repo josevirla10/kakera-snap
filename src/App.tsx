@@ -7,6 +7,12 @@ import { EditorCanvas } from './components/EditorCanvas'
 import { ToolsSidebar } from './components/ToolsSidebar'
 import { WindowPickerModal } from './components/WindowPickerModal'
 import { NewCanvasModal } from './components/NewCanvasModal'
+import { FiltersModal } from './components/FiltersModal'
+import { useSettingsStore } from './store/settingsStore'
+import {
+  applyWatermarkToDataUrl, drawWatermark, isWatermarkConfigured,
+  loadWatermarkImage, renderStamp, stampCenter,
+} from './lib/watermark'
 import { useCapture } from './hooks/useCapture'
 import { useEditorStore } from './store/editorStore'
 import { useLanguage } from './context/LanguageContext'
@@ -20,6 +26,7 @@ function App() {
   const stageRef = useRef<Konva.Stage>(null)
   const [showWindowPicker, setShowWindowPicker] = useState(false)
   const [showNewCanvas, setShowNewCanvas] = useState(false)
+  const [showFilters, setShowFilters] = useState(false)
 
   const flashStatus = (msg: string) => {
     setStatus(msg)
@@ -68,7 +75,20 @@ function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTab, addTab, t])
 
-  const getExportDataUrl = (): string | undefined => {
+  /** Image as it will be saved/copied: stage render, plus the auto watermark if enabled. */
+  const getExportDataUrl = async (): Promise<string | undefined> => {
+    const base = getStageDataUrl()
+    const { watermark } = useSettingsStore.getState()
+    if (!base || !watermark.autoOnExport || !isWatermarkConfigured(watermark)) return base
+    try {
+      return await applyWatermarkToDataUrl(base, watermark)
+    } catch (err) {
+      flashStatus(`${t.saveFailed}: ${err}`)
+      return undefined
+    }
+  }
+
+  const getStageDataUrl = (): string | undefined => {
     if (!activeTab) return undefined
     if (!stageRef.current) return activeTab.screenshot.dataUrl
     // The stage fills the editor panel and is panned/zoomed, so export only the
@@ -85,14 +105,49 @@ function App() {
     })
   }
 
-  const handleSave = () => {
-    const dataUrl = getExportDataUrl()
+  const handleSave = async () => {
+    const dataUrl = await getExportDataUrl()
     if (dataUrl) saveToFile(dataUrl)
   }
 
-  const handleCopy = () => {
-    const dataUrl = getExportDataUrl()
+  const handleCopy = async () => {
+    const dataUrl = await getExportDataUrl()
     if (dataUrl) copyToClipboard(dataUrl)
+  }
+
+  /** Adds the configured watermark to the canvas as a movable/resizable image element. */
+  const handleInsertWatermark = async () => {
+    if (!activeTab) return
+    const cfg = useSettingsStore.getState().watermark
+    if (!isWatermarkConfigured(cfg)) {
+      flashStatus(t.wmNotConfigured)
+      invoke('open_settings').catch(() => {})
+      return
+    }
+    const { width: W, height: H } = activeTab.screenshot
+    const img = await loadWatermarkImage(cfg).catch(() => null)
+    const id = crypto.randomUUID()
+    if (cfg.position === 'tile') {
+      // A tiled mark is one canvas-sized layer with the rotation baked in.
+      const layer = document.createElement('canvas')
+      layer.width = W
+      layer.height = H
+      drawWatermark(layer.getContext('2d')!, W, H, cfg, img)
+      useEditorStore.getState().addAnnotation(activeTab.id, {
+        id, type: 'image', imageData: layer.toDataURL('image/png'), x: 0, y: 0, width: W, height: H,
+      })
+    } else {
+      // A single mark keeps its rotation as an editable property.
+      const stamp = renderStamp(cfg, W, H, img)
+      if (!stamp) return
+      const c = stampCenter(cfg, W, H, stamp.width, stamp.height)
+      useEditorStore.getState().addAnnotation(activeTab.id, {
+        id, type: 'image', imageData: stamp.toDataURL('image/png'),
+        x: c.x - stamp.width / 2, y: c.y - stamp.height / 2,
+        width: stamp.width, height: stamp.height, rotation: cfg.rotation,
+      })
+    }
+    useEditorStore.getState().setActiveTool('select')
   }
 
   return (
@@ -105,6 +160,8 @@ function App() {
         onSave={handleSave}
         onCopy={handleCopy}
         onPaste={handlePaste}
+        onEffects={() => setShowFilters(true)}
+        onWatermark={handleInsertWatermark}
         isCapturing={isCapturing}
         isSaving={isSaving}
         hasScreenshot={!!activeTab}
@@ -141,6 +198,10 @@ function App() {
 
       {showNewCanvas && (
         <NewCanvasModal onClose={() => setShowNewCanvas(false)} />
+      )}
+
+      {showFilters && activeTab && (
+        <FiltersModal tabId={activeTab.id} onClose={() => setShowFilters(false)} />
       )}
     </div>
   )

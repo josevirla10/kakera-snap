@@ -31,6 +31,57 @@ export interface Strings {
   fillLabel: string
   noFill: string
   fillSameColor: string
+  effects: string
+  insertWatermark: string
+  insertWatermarkHint: string
+  filtersTitle: string
+  filterBrightness: string
+  filterContrast: string
+  filterSaturation: string
+  filterHue: string
+  filterGrayscale: string
+  filterSepia: string
+  filterInvert: string
+  filterBlur: string
+  filterPixelate: string
+  filterVignette: string
+  filterPresetOriginal: string
+  filterPresetGrayscale: string
+  filterPresetSepia: string
+  filterPresetVintage: string
+  filterPresetCool: string
+  filterPresetWarm: string
+  filterPresetHighContrast: string
+  filterPresetInvert: string
+  filterPresetFaded: string
+  filterResetOne: string
+  filterHoldToCompare: string
+  filterCompare: string
+  filterReset: string
+  filterApply: string
+  filterApplying: string
+  settingsWatermarkSection: string
+  wmTypeText: string
+  wmTypeImage: string
+  wmTextPlaceholder: string
+  wmColor: string
+  wmBold: string
+  wmChooseImage: string
+  wmRemoveImage: string
+  wmNoImage: string
+  wmSize: string
+  wmOpacity: string
+  wmRotation: string
+  wmMargin: string
+  wmPosition: string
+  wmTile: string
+  wmAutoOnExport: string
+  wmAutoOnExportHint: string
+  wmNotConfigured: string
+  settingsExportSection: string
+  settingsExportFormat: string
+  settingsJpegQuality: string
+  settingsJpegQualityHint: string
 
   // Empty state
   emptyStateHint: string
@@ -128,7 +179,7 @@ const en: Strings = {
   captureRegion: 'Capture Region',
   captureWindow: 'Capture Window',
   capturing: 'Capturing...',
-  savePng: 'Save PNG',
+  savePng: 'Save',
   saving: 'Saving...',
   copy: 'Copy',
   paste: 'Paste',
@@ -152,6 +203,57 @@ const en: Strings = {
   fillLabel: 'Fill',
   noFill: 'No fill',
   fillSameColor: 'Current color',
+  effects: 'Effects',
+  insertWatermark: 'Watermark',
+  insertWatermarkHint: 'Insert the watermark set up in Settings',
+  filtersTitle: 'Filters & effects',
+  filterBrightness: 'Brightness',
+  filterContrast: 'Contrast',
+  filterSaturation: 'Saturation',
+  filterHue: 'Hue',
+  filterGrayscale: 'Grayscale',
+  filterSepia: 'Sepia',
+  filterInvert: 'Invert',
+  filterBlur: 'Blur',
+  filterPixelate: 'Pixelate',
+  filterVignette: 'Vignette',
+  filterPresetOriginal: 'Original',
+  filterPresetGrayscale: 'B&W',
+  filterPresetSepia: 'Sepia',
+  filterPresetVintage: 'Vintage',
+  filterPresetCool: 'Cool',
+  filterPresetWarm: 'Warm',
+  filterPresetHighContrast: 'High contrast',
+  filterPresetInvert: 'Inverted',
+  filterPresetFaded: 'Faded',
+  filterResetOne: 'Click to reset',
+  filterHoldToCompare: 'Hold to see the original',
+  filterCompare: 'Compare',
+  filterReset: 'Reset',
+  filterApply: 'Apply',
+  filterApplying: 'Applying…',
+  settingsWatermarkSection: 'Watermark',
+  wmTypeText: 'Text',
+  wmTypeImage: 'Image',
+  wmTextPlaceholder: 'Watermark text, e.g. © Your name',
+  wmColor: 'Color',
+  wmBold: 'Bold',
+  wmChooseImage: 'Choose image…',
+  wmRemoveImage: 'Remove',
+  wmNoImage: 'No image selected (a PNG with transparency works best)',
+  wmSize: 'Size',
+  wmOpacity: 'Opacity',
+  wmRotation: 'Rotation',
+  wmMargin: 'Margin',
+  wmPosition: 'Position',
+  wmTile: 'Tile',
+  wmAutoOnExport: 'Apply automatically when saving or copying',
+  wmAutoOnExportHint: 'Stamped on the exported image only; it is not shown in the editor',
+  wmNotConfigured: 'Set up a watermark text or image in Settings first',
+  settingsExportSection: 'Export',
+  settingsExportFormat: 'Default format (updates to the last one you save with)',
+  settingsJpegQuality: 'JPEG quality',
+  settingsJpegQualityHint: 'PNG, WebP, BMP and TIFF are lossless; JPEG has no transparency (flattened onto white)',
 
   emptyStateHint: 'Click',
   emptyStateAction: 'Capture Screen',

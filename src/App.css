@@ -1045,3 +1045,126 @@ body {
 .color-swatch-none:not(.color-active) {
   border-color: var(--border);
 }
+
+/* ── Filters & effects modal ─────────────────────────────── */
+.filters-modal {
+  width: min(900px, 94vw);
+  max-height: 90vh;
+}
+
+.filters-body {
+  display: flex;
+  gap: 16px;
+  padding: 16px;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.filters-preview-col {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: 1;
+  min-width: 0;
+}
+
+.filters-preview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 340px;
+  border-radius: 8px;
+  background:
+    repeating-conic-gradient(#202024 0% 25%, #18181b 0% 50%) 50% / 16px 16px;
+  overflow: hidden;
+}
+
+.filters-preview canvas {
+  max-width: 100%;
+  max-height: 100%;
+  display: block;
+}
+
+.filters-loading {
+  color: var(--text-muted);
+}
+
+.filters-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.filters-preset {
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 0.1s, border-color 0.1s;
+}
+
+.filters-preset:hover {
+  border-color: #3e3e46;
+}
+
+.filters-preset-active {
+  border-color: rgba(124, 92, 252, 0.6);
+  background: rgba(124, 92, 252, 0.2);
+  color: var(--accent-hover);
+}
+
+.filters-sliders {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 240px;
+  flex-shrink: 0;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.filters-slider-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.filters-slider-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  color: var(--text-primary);
+}
+
+.filters-slider-val {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  padding: 0 2px;
+  border-radius: 3px;
+}
+
+.filters-slider-val:hover {
+  color: var(--text-primary);
+  background: var(--bg-elevated);
+}
+
+.new-canvas-footer .btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.toolbar-sep {
+  width: 1px;
+  height: 18px;
+  margin: 0 2px;
+  background: var(--border);
+  align-self: center;
+}

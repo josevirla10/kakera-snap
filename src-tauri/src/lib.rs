@@ -222,16 +222,75 @@ fn open_settings(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+/// Saves the PNG data URL from the editor, re-encoded to the format given by the
+/// file extension (png, jpg/jpeg, webp, bmp, tif/tiff, gif). PNG is written as-is.
 #[tauri::command]
-fn save_screenshot(path: String, data: String) -> Result<(), String> {
+fn save_screenshot(path: String, data: String, jpeg_quality: Option<u8>) -> Result<(), String> {
+    use image::ImageEncoder;
+
     let b64 = data
         .strip_prefix("data:image/png;base64,")
         .unwrap_or(&data);
     let bytes = general_purpose::STANDARD
         .decode(b64)
         .map_err(|e| e.to_string())?;
-    std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
-    Ok(())
+
+    let ext = std::path::Path::new(&path)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_ascii_lowercase())
+        .unwrap_or_default();
+
+    if ext.is_empty() || ext == "png" {
+        return std::fs::write(&path, bytes).map_err(|e| e.to_string());
+    }
+
+    let img = image::load_from_memory_with_format(&bytes, image::ImageFormat::Png)
+        .map_err(|e| e.to_string())?
+        .to_rgba8();
+    let (w, h) = img.dimensions();
+    let file = std::fs::File::create(&path).map_err(|e| e.to_string())?;
+    let mut writer = std::io::BufWriter::new(file);
+
+    match ext.as_str() {
+        "jpg" | "jpeg" => {
+            // JPEG has no alpha: flatten transparent areas onto white.
+            let mut rgb = image::RgbImage::new(w, h);
+            for (src, dst) in img.pixels().zip(rgb.pixels_mut()) {
+                let a = src[3] as u32;
+                let blend = |c: u8| ((c as u32 * a + 255 * (255 - a)) / 255) as u8;
+                *dst = image::Rgb([blend(src[0]), blend(src[1]), blend(src[2])]);
+            }
+            let quality = jpeg_quality.unwrap_or(92).clamp(1, 100);
+            image::codecs::jpeg::JpegEncoder::new_with_quality(&mut writer, quality)
+                .write_image(&rgb, w, h, image::ExtendedColorType::Rgb8)
+                .map_err(|e| e.to_string())?;
+        }
+        "webp" => {
+            image::codecs::webp::WebPEncoder::new_lossless(&mut writer)
+                .write_image(&img, w, h, image::ExtendedColorType::Rgba8)
+                .map_err(|e| e.to_string())?;
+        }
+        "bmp" => {
+            image::codecs::bmp::BmpEncoder::new(&mut writer)
+                .write_image(&img, w, h, image::ExtendedColorType::Rgba8)
+                .map_err(|e| e.to_string())?;
+        }
+        "tif" | "tiff" => {
+            image::codecs::tiff::TiffEncoder::new(&mut writer)
+                .write_image(&img, w, h, image::ExtendedColorType::Rgba8)
+                .map_err(|e| e.to_string())?;
+        }
+        "gif" => {
+            let mut encoder = image::codecs::gif::GifEncoder::new(&mut writer);
+            encoder
+                .encode_frame(image::Frame::new(img))
+                .map_err(|e| e.to_string())?;
+        }
+        other => return Err(format!("Unsupported format: .{other}")),
+    }
+    use std::io::Write;
+    writer.flush().map_err(|e| e.to_string())
 }
 
 #[derive(serde::Serialize)]

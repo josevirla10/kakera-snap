@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { useLanguage } from '../../context/LanguageContext'
-import { useSettingsStore, type MonitorSelection } from '../../store/settingsStore'
+import { useSettingsStore, EXPORT_FORMATS, type ExportFormat, type MonitorSelection } from '../../store/settingsStore'
 import type { Language } from '../../i18n'
+import { WatermarkSettings } from './WatermarkSettings'
 import './settings.css'
 
 interface MonitorInfo {
@@ -20,6 +21,7 @@ export function Settings() {
     monitorSelection, setMonitorSelection,
     hideOnCapture, setHideOnCapture,
     focusAfterCapture, setFocusAfterCapture,
+    exportFormat, setExportFormat, jpegQuality, setJpegQuality,
   } = useSettingsStore()
   const [monitors, setMonitors] = useState<MonitorInfo[]>([])
 
@@ -118,6 +120,28 @@ export function Settings() {
             </label>
           </div>
         </section>
+
+        {/* ── Export ────────────────────────────────────── */}
+        <section className="settings-section">
+          <h2 className="section-title">{t.settingsExportSection}</h2>
+          <div className="wm-row">
+            <label className="field-label" style={{ flex: 1 }}>{t.settingsExportFormat}</label>
+            <select
+              className="wm-select" style={{ flex: '0 0 140px' }}
+              value={exportFormat}
+              onChange={(e) => setExportFormat(e.target.value as ExportFormat)}
+            >
+              {EXPORT_FORMATS.map((f) => <option key={f} value={f}>{f.toUpperCase()}</option>)}
+            </select>
+          </div>
+          <div className="wm-slider">
+            <div className="wm-slider-head"><span>{t.settingsJpegQuality}</span><span>{jpegQuality}%</span></div>
+            <input type="range" min={40} max={100} value={jpegQuality} onChange={(e) => setJpegQuality(Number(e.target.value))} />
+            <span className="wm-hint">{t.settingsJpegQualityHint}</span>
+          </div>
+        </section>
+
+        <WatermarkSettings />
 
         {/* ── Shortcuts ─────────────────────────────────── */}
         <section className="settings-section">

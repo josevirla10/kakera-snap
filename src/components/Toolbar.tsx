@@ -9,6 +9,8 @@ interface ToolbarProps {
   onSave: () => void
   onCopy: () => void
   onPaste: () => void
+  onEffects: () => void
+  onWatermark: () => void
   isCapturing: boolean
   isSaving: boolean
   hasScreenshot: boolean
@@ -23,6 +25,8 @@ export function Toolbar({
   onSave,
   onCopy,
   onPaste,
+  onEffects,
+  onWatermark,
   isCapturing,
   isSaving,
   hasScreenshot,
@@ -56,6 +60,13 @@ export function Toolbar({
         </button>
         <button className="btn" onClick={onPaste} title={`${t.paste} (Ctrl+V)`}>
           {t.paste}
+        </button>
+        <span className="toolbar-sep" />
+        <button className="btn" onClick={onEffects} disabled={!hasScreenshot}>
+          {t.effects}
+        </button>
+        <button className="btn" onClick={onWatermark} disabled={!hasScreenshot} title={t.insertWatermarkHint}>
+          {t.insertWatermark}
         </button>
       </div>
       {statusMessage && <span className="status-message">{statusMessage}</span>}

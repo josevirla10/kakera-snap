@@ -271,3 +271,188 @@ kbd {
   color: var(--text-muted);
   margin-top: 2px;
 }
+
+/* ── Watermark ───────────────────────────────────────── */
+
+.wm-preview {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  display: block;
+}
+
+.wm-hint {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.wm-segmented {
+  display: flex;
+  padding: 2px;
+  border-radius: 7px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+}
+
+.wm-segmented button {
+  flex: 1;
+  padding: 5px 0;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.wm-segmented button.active {
+  background: var(--accent);
+  color: #fff;
+}
+
+.wm-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.wm-input,
+.wm-select {
+  height: 30px;
+  padding: 0 9px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12px;
+  outline: none;
+}
+
+.wm-input { width: 100%; user-select: text; }
+.wm-select { flex: 1; min-width: 0; }
+
+.wm-input:focus,
+.wm-select:focus {
+  border-color: var(--accent);
+}
+
+.wm-color {
+  position: relative;
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.wm-color input {
+  position: absolute;
+  inset: -6px;
+  width: calc(100% + 12px);
+  height: calc(100% + 12px);
+  border: none;
+  padding: 0;
+  cursor: pointer;
+}
+
+.wm-toggle,
+.wm-btn {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.wm-toggle { width: 30px; padding: 0; }
+
+.wm-toggle.active,
+.wm-btn.active {
+  border-color: rgba(124, 92, 252, 0.6);
+  background: rgba(124, 92, 252, 0.2);
+  color: var(--accent-hover);
+}
+
+.wm-thumb {
+  max-width: 120px;
+  max-height: 48px;
+  border-radius: 4px;
+  background:
+    repeating-conic-gradient(#2a2a2f 0% 25%, #1e1e22 0% 50%) 50% / 10px 10px;
+}
+
+.wm-layout {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+}
+
+.wm-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 26px);
+  gap: 3px;
+}
+
+.wm-grid-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 20px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  cursor: pointer;
+}
+
+.wm-grid-cell span {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text-muted);
+}
+
+.wm-grid-cell.active {
+  border-color: var(--accent);
+  background: rgba(124, 92, 252, 0.2);
+}
+
+.wm-grid-cell.active span {
+  background: var(--accent-hover);
+}
+
+.wm-sliders {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.wm-slider-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--text-primary);
+}
+
+.wm-slider-head span:last-child {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.wm-slider input {
+  width: 100%;
+  accent-color: var(--accent);
+  cursor: pointer;
+}

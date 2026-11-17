@@ -4,10 +4,17 @@ import { save } from '@tauri-apps/plugin-dialog'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
 import { useEditorStore } from '../store/editorStore'
-import { useSettingsStore } from '../store/settingsStore'
+import { useSettingsStore, EXPORT_FORMATS, type ExportFormat } from '../store/settingsStore'
 import type { Strings } from '../i18n'
 
 type CaptureType = 'fullscreen' | 'region' | 'window'
+
+const FORMAT_EXTENSIONS: Record<ExportFormat, string[]> = {
+  png: ['png'], jpg: ['jpg', 'jpeg'], webp: ['webp'], bmp: ['bmp'], tiff: ['tiff', 'tif'], gif: ['gif'],
+}
+const FORMAT_LABELS: Record<ExportFormat, string> = {
+  png: 'PNG', jpg: 'JPEG', webp: 'WebP', bmp: 'BMP', tiff: 'TIFF', gif: 'GIF',
+}
 
 async function loadImage(dataUrl: string): Promise<HTMLImageElement> {
   const img = new Image()
@@ -144,12 +151,18 @@ export function useCapture(t: Strings) {
   const saveToFile = async (dataUrl: string) => {
     setSaving(true)
     try {
+      const { exportFormat, jpegQuality, setExportFormat } = useSettingsStore.getState()
+      // Last-used format goes first so it's the dialog's default file type.
+      const ordered = [exportFormat, ...EXPORT_FORMATS.filter((f) => f !== exportFormat)]
       const path = await save({
-        filters: [{ name: t.pngImageFilter, extensions: ['png'] }],
-        defaultPath: `${t.defaultFilename}-${Date.now()}.png`,
+        filters: ordered.map((f) => ({ name: FORMAT_LABELS[f], extensions: FORMAT_EXTENSIONS[f] })),
+        defaultPath: `${t.defaultFilename}-${Date.now()}.${FORMAT_EXTENSIONS[exportFormat][0]}`,
       })
       if (path) {
-        await invoke('save_screenshot', { path, data: dataUrl })
+        await invoke('save_screenshot', { path, data: dataUrl, jpegQuality })
+        const ext = path.split('.').pop()?.toLowerCase() ?? ''
+        const used = EXPORT_FORMATS.find((f) => FORMAT_EXTENSIONS[f].includes(ext))
+        if (used) setExportFormat(used)
         setStatus(t.savedSuccessfully)
         setTimeout(() => setStatus(null), 2000)
       }
