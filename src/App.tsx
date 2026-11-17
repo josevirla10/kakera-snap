@@ -15,11 +15,39 @@ import './App.css'
 function App() {
   const { t } = useLanguage()
   const { captureFullscreen, captureRegion, saveToFile, copyToClipboard } = useCapture(t)
-  const { tabs, activeTabId, isCapturing, isSaving, statusMessage, addTab } = useEditorStore()
+  const { tabs, activeTabId, isCapturing, isSaving, statusMessage, addTab, setStatus } = useEditorStore()
   const activeTab = tabs.find((tab) => tab.id === activeTabId) ?? null
   const stageRef = useRef<Konva.Stage>(null)
   const [showWindowPicker, setShowWindowPicker] = useState(false)
   const [showNewCanvas, setShowNewCanvas] = useState(false)
+
+  const flashStatus = (msg: string) => {
+    setStatus(msg)
+    setTimeout(() => setStatus(null), 2000)
+  }
+
+  /** Opens the clipboard image as a new tab (used when no tab is open). */
+  const pasteAsNewTab = async () => {
+    let dataUrl: string | null
+    try {
+      dataUrl = await invoke<string | null>('read_clipboard_image')
+    } catch (err) {
+      flashStatus(`${t.pasteFailed}: ${err}`)
+      return
+    }
+    if (!dataUrl) { flashStatus(t.clipboardNoImage); return }
+    const img = new window.Image()
+    img.onload = () => {
+      addTab({ dataUrl: dataUrl as string, width: img.naturalWidth, height: img.naturalHeight, capturedAt: new Date() }, 'blank')
+    }
+    img.src = dataUrl
+  }
+
+  // Toolbar "Paste": same as Ctrl+V. With a tab open, EditorCanvas pastes into it.
+  const handlePaste = () => {
+    if (activeTab) window.dispatchEvent(new CustomEvent('kakera-paste'))
+    else pasteAsNewTab()
+  }
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -32,19 +60,13 @@ function App() {
         const tag = (document.activeElement as HTMLElement)?.tagName
         if (tag === 'INPUT' || tag === 'TEXTAREA') return
         e.preventDefault()
-        invoke<string | null>('read_clipboard_image').then((dataUrl) => {
-          if (!dataUrl) return
-          const img = new window.Image()
-          img.onload = () => {
-            addTab({ dataUrl, width: img.naturalWidth, height: img.naturalHeight, capturedAt: new Date() }, 'blank')
-          }
-          img.src = dataUrl
-        }).catch(() => {})
+        pasteAsNewTab()
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [activeTab, addTab])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab, addTab, t])
 
   const getExportDataUrl = (): string | undefined => {
     if (!activeTab) return undefined
@@ -82,6 +104,7 @@ function App() {
         onCaptureWindow={() => setShowWindowPicker(true)}
         onSave={handleSave}
         onCopy={handleCopy}
+        onPaste={handlePaste}
         isCapturing={isCapturing}
         isSaving={isSaving}
         hasScreenshot={!!activeTab}

@@ -210,6 +210,7 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
   const applyCropRef = useRef<() => void>(() => {})
   const pasteImageRef = useRef<() => void>(() => {})
   const pasteClipboardAnnotationRef = useRef<() => void>(() => {})
+  const pasteRef = useRef<() => void>(() => {})
   const clipboardAnnotationRef = useRef<Annotation | null>(null)
   const clipboardPasteOffsetRef = useRef(0)
   const skipToolResetRef = useRef(false)
@@ -509,8 +510,7 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
         const tag = (document.activeElement as HTMLElement)?.tagName
         if (tag === 'INPUT' || tag === 'TEXTAREA') return
         e.preventDefault()
-        if (clipboardAnnotationRef.current) pasteClipboardAnnotationRef.current()
-        else pasteImageRef.current()
+        pasteRef.current()
       }
       if (selectedId && activeTool === 'select' && (e.metaKey || e.ctrlKey) && (e.key === ']' || e.key === '[')) {
         e.preventDefault()
@@ -901,7 +901,7 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
       flashStatus(`${t.pasteFailed}: ${err}`)
       return
     }
-    if (!dataUrl) return
+    if (!dataUrl) { flashStatus(t.clipboardNoImage); return }
     const img = await new Promise<HTMLImageElement>((resolve) => {
       const i = new window.Image()
       i.onload = () => resolve(i)
@@ -941,6 +941,19 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
   }
 
   pasteClipboardAnnotationRef.current = pasteClipboardAnnotation
+
+  /** Ctrl+V / toolbar "Paste": a copied element takes priority over the system clipboard image. */
+  pasteRef.current = () => {
+    if (clipboardAnnotationRef.current) pasteClipboardAnnotationRef.current()
+    else pasteImageRef.current()
+  }
+
+  // Toolbar "Paste" button (App dispatches this while a tab is open).
+  useEffect(() => {
+    const onPaste = () => pasteRef.current()
+    window.addEventListener('kakera-paste', onPaste)
+    return () => window.removeEventListener('kakera-paste', onPaste)
+  }, [])
 
   const copySelectedAnnotation = () => {
     if (!selectedId) return

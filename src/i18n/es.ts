@@ -21,6 +21,7 @@ const es: Strings = {
   saveFailed: 'Error al guardar',
   copyFailed: 'Error al copiar',
   pasteFailed: 'Error al pegar',
+  clipboardNoImage: 'No hay ninguna imagen en el portapapeles',
 
   // Empty state
   emptyStateHint: 'Hacé click en',
@@ -91,6 +92,11 @@ const es: Strings = {
   settingsMonitorPrimaryBadge: 'Principal',
   settingsLanguageSection: 'Idioma',
   settingsShortcutsSection: 'Atajos de teclado',
+  settingsHideOnCapture: 'Ocultar Kakera Snap al capturar',
+  settingsHideOnCaptureHint: 'Desactivalo para que la app salga en las capturas de pantalla y región',
+  settingsFocusAfterCapture: 'Mostrar la app después de capturar',
+  settingsFocusAfterCaptureHint: 'Trae Kakera Snap al frente con la captura nueva abierta',
+  shortcutActiveWindow: 'Capturar ventana activa',
   openSettings: 'Configuración',
 
   settingsAboutSection: 'Acerca de',

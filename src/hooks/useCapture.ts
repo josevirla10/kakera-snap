@@ -7,6 +7,8 @@ import { useEditorStore } from '../store/editorStore'
 import { useSettingsStore } from '../store/settingsStore'
 import type { Strings } from '../i18n'
 
+type CaptureType = 'fullscreen' | 'region' | 'window'
+
 async function loadImage(dataUrl: string): Promise<HTMLImageElement> {
   const img = new Image()
   img.src = dataUrl
@@ -16,13 +18,51 @@ async function loadImage(dataUrl: string): Promise<HTMLImageElement> {
 async function addTabFromUrl(
   dataUrl: string,
   addTab: ReturnType<typeof useEditorStore.getState>['addTab'],
+  captureType: CaptureType = 'fullscreen',
 ) {
   const img = await loadImage(dataUrl)
   addTab(
     { dataUrl, width: img.naturalWidth, height: img.naturalHeight, capturedAt: new Date() },
-    'fullscreen',
+    captureType,
   )
 }
+
+/** Captures the monitor(s) chosen in Settings and returns one data URL per tab. */
+async function captureMonitors(): Promise<string[]> {
+  const { monitorSelection } = useSettingsStore.getState()
+  if (monitorSelection.type === 'all') return invoke<string[]>('capture_all_monitors')
+  if (monitorSelection.type === 'index') {
+    return [await invoke<string>('capture_monitor', { index: monitorSelection.index })]
+  }
+  return [await invoke<string>('capture_fullscreen')]
+}
+
+/** Hides the main window (if enabled in Settings) and waits for it to disappear from screen. */
+async function hideMainIfEnabled(): Promise<boolean> {
+  if (!useSettingsStore.getState().hideOnCapture) return false
+  const win = getCurrentWebviewWindow()
+  if (!(await win.isVisible())) return false
+  await win.hide()
+  // Windows fades windows out (~200ms, longer on slow machines); capturing earlier leaves a translucent ghost.
+  await new Promise((r) => setTimeout(r, 450))
+  return true
+}
+
+/**
+ * After a capture: bring the app to the front if enabled in Settings,
+ * otherwise just undo our own hide so the window is where it was.
+ */
+async function restoreMain(hidByUs: boolean) {
+  if (useSettingsStore.getState().focusAfterCapture) {
+    await invoke('focus_main_window')
+  } else if (hidByUs) {
+    await getCurrentWebviewWindow().show()
+  }
+}
+
+// Region captures finish asynchronously via the 'region-captured' event,
+// so remember across that gap whether we hid the window.
+let regionHidByUs = false
 
 export function useCapture(t: Strings) {
   const { addTab, setCapturing, setSaving, setStatus } = useEditorStore()
@@ -30,87 +70,25 @@ export function useCapture(t: Strings) {
   // Listen for region-captured event (emitted by Rust after overlay confirms)
   useEffect(() => {
     const unlistenPromise = listen<string>('region-captured', async (event) => {
-      const img = await loadImage(event.payload)
-      addTab(
-        { dataUrl: event.payload, width: img.naturalWidth, height: img.naturalHeight, capturedAt: new Date() },
-        'region',
-      )
+      await addTabFromUrl(event.payload, addTab, 'region')
+      await restoreMain(regionHidByUs).catch(() => {})
+      regionHidByUs = false
       setCapturing(false)
     })
     return () => { unlistenPromise.then((fn) => fn()) }
   }, [addTab, setCapturing])
 
-  // PrintScreen hotkey → fullscreen capture (hide app, capture, show app)
-  useEffect(() => {
-    const unlistenPromise = listen('hotkey-fullscreen', async () => {
-      setCapturing(true)
-      const win = getCurrentWebviewWindow()
-      await win.hide()
-      await new Promise((r) => setTimeout(r, 150))
-      try {
-        const { monitorSelection } = useSettingsStore.getState()
-        if (monitorSelection.type === 'all') {
-          const dataUrls = await invoke<string[]>('capture_all_monitors')
-          for (const dataUrl of dataUrls) await addTabFromUrl(dataUrl, addTab)
-        } else if (monitorSelection.type === 'index') {
-          const dataUrl = await invoke<string>('capture_monitor', { index: monitorSelection.index })
-          await addTabFromUrl(dataUrl, addTab)
-        } else {
-          const dataUrl = await invoke<string>('capture_fullscreen')
-          await addTabFromUrl(dataUrl, addTab)
-        }
-      } catch (err) {
-        setStatus(`${t.captureFailed}: ${err}`)
-      } finally {
-        await win.show()
-        await win.setFocus()
-        setCapturing(false)
-      }
-    })
-    return () => { unlistenPromise.then((fn) => fn()) }
-  }, [addTab, setCapturing, setStatus, t])
-
-  // Alt+PrintScreen hotkey → region capture
-  useEffect(() => {
-    const unlistenPromise = listen('hotkey-region', async () => {
-      setCapturing(true)
-      try {
-        const win = getCurrentWebviewWindow()
-        await win.hide()
-        await new Promise((r) => setTimeout(r, 150))
-        await invoke('open_region_selector')
-        // setCapturing(false) is called when 'region-captured' fires
-      } catch (err) {
-        setStatus(`${t.captureFailed}: ${err}`)
-        const win = getCurrentWebviewWindow()
-        await win.show().catch(() => {})
-        setCapturing(false)
-      }
-    })
-    return () => { unlistenPromise.then((fn) => fn()) }
-  }, [setCapturing, setStatus, t])
-
   const captureFullscreen = async () => {
     setCapturing(true)
+    let hidByUs = false
     try {
-      const { monitorSelection } = useSettingsStore.getState()
-
-      if (monitorSelection.type === 'all') {
-        const dataUrls = await invoke<string[]>('capture_all_monitors')
-        for (const dataUrl of dataUrls) {
-          await addTabFromUrl(dataUrl, addTab)
-        }
-      } else if (monitorSelection.type === 'index') {
-        const dataUrl = await invoke<string>('capture_monitor', { index: monitorSelection.index })
-        await addTabFromUrl(dataUrl, addTab)
-      } else {
-        const dataUrl = await invoke<string>('capture_fullscreen')
-        await addTabFromUrl(dataUrl, addTab)
-      }
+      hidByUs = await hideMainIfEnabled()
+      for (const dataUrl of await captureMonitors()) await addTabFromUrl(dataUrl, addTab)
     } catch (err) {
       console.error('Capture failed:', err)
       setStatus(`${t.captureFailed}: ${err}`)
     } finally {
+      await restoreMain(hidByUs).catch(() => {})
       setCapturing(false)
     }
   }
@@ -118,19 +96,50 @@ export function useCapture(t: Strings) {
   const captureRegion = async () => {
     setCapturing(true)
     try {
-      const win = getCurrentWebviewWindow()
-      await win.hide()
-      await new Promise((r) => setTimeout(r, 150))
+      regionHidByUs = await hideMainIfEnabled()
       await invoke('open_region_selector')
-      // setCapturing(false) is called when 'region-captured' fires
+      // Restoring the window + setCapturing(false) happen when 'region-captured' fires
     } catch (err) {
       console.error('Region capture failed:', err)
       setStatus(`${t.captureFailed}: ${err}`)
-      const win = getCurrentWebviewWindow()
-      await win.show().catch(() => {})
+      if (regionHidByUs) await getCurrentWebviewWindow().show().catch(() => {})
+      regionHidByUs = false
       setCapturing(false)
     }
   }
+
+  // Captures the window the user is on. Never hides the app first: if Kakera Snap
+  // itself is the focused window, capturing it is exactly what was asked for.
+  const captureActiveWindow = async () => {
+    setCapturing(true)
+    try {
+      const dataUrl = await invoke<string | null>('capture_focused_window')
+      if (dataUrl) {
+        await addTabFromUrl(dataUrl, addTab, 'window')
+      } else {
+        // Nothing focused (e.g. the desktop): fall back to a fullscreen capture.
+        for (const url of await captureMonitors()) await addTabFromUrl(url, addTab)
+      }
+    } catch (err) {
+      console.error('Window capture failed:', err)
+      setStatus(`${t.captureFailed}: ${err}`)
+    } finally {
+      await restoreMain(false).catch(() => {})
+      setCapturing(false)
+    }
+  }
+
+  // Global hotkeys registered in Rust: Print Screen → fullscreen,
+  // Alt+Print Screen → active window, Ctrl+Print Screen → region.
+  useEffect(() => {
+    const subs = [
+      listen('hotkey-fullscreen', () => { captureFullscreen() }),
+      listen('hotkey-window', () => { captureActiveWindow() }),
+      listen('hotkey-region', () => { captureRegion() }),
+    ]
+    return () => { subs.forEach((p) => p.then((fn) => fn())) }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [addTab, setCapturing, setStatus, t])
 
   const saveToFile = async (dataUrl: string) => {
     setSaving(true)

@@ -19,6 +19,7 @@ export interface Strings {
   saveFailed: string
   copyFailed: string
   pasteFailed: string
+  clipboardNoImage: string
 
   // Empty state
   emptyStateHint: string
@@ -92,6 +93,11 @@ export interface Strings {
   settingsMonitorPrimaryBadge: string
   settingsLanguageSection: string
   settingsShortcutsSection: string
+  settingsHideOnCapture: string
+  settingsHideOnCaptureHint: string
+  settingsFocusAfterCapture: string
+  settingsFocusAfterCaptureHint: string
+  shortcutActiveWindow: string
   openSettings: string
 
   // About
@@ -123,6 +129,7 @@ const en: Strings = {
   saveFailed: 'Save failed',
   copyFailed: 'Copy failed',
   pasteFailed: 'Paste failed',
+  clipboardNoImage: 'No image in the clipboard',
 
   emptyStateHint: 'Click',
   emptyStateAction: 'Capture Screen',
@@ -189,6 +196,11 @@ const en: Strings = {
   settingsMonitorPrimaryBadge: 'Primary',
   settingsLanguageSection: 'Language',
   settingsShortcutsSection: 'Keyboard Shortcuts',
+  settingsHideOnCapture: 'Hide Kakera Snap when capturing',
+  settingsHideOnCaptureHint: 'Turn off to include the app itself in screen and region captures',
+  settingsFocusAfterCapture: 'Show the app after capturing',
+  settingsFocusAfterCaptureHint: 'Brings Kakera Snap to the front with the new capture open',
+  shortcutActiveWindow: 'Capture active window',
   openSettings: 'Settings',
 
   settingsAboutSection: 'About',

@@ -124,7 +124,8 @@ body {
   background: var(--bg-elevated);
 }
 
-.radio-option input[type='radio'] {
+.radio-option input[type='radio'],
+.radio-option input[type='checkbox'] {
   accent-color: var(--accent);
   margin-top: 1px;
   flex-shrink: 0;

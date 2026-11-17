@@ -16,7 +16,11 @@ interface MonitorInfo {
 
 export function Settings() {
   const { t, lang, setLang, availableLanguages } = useLanguage()
-  const { monitorSelection, setMonitorSelection } = useSettingsStore()
+  const {
+    monitorSelection, setMonitorSelection,
+    hideOnCapture, setHideOnCapture,
+    focusAfterCapture, setFocusAfterCapture,
+  } = useSettingsStore()
   const [monitors, setMonitors] = useState<MonitorInfo[]>([])
 
   useEffect(() => {
@@ -88,6 +92,31 @@ export function Settings() {
 
             </div>
           </div>
+
+          <div className="field">
+            <label className="radio-option">
+              <input
+                type="checkbox"
+                checked={hideOnCapture}
+                onChange={(e) => setHideOnCapture(e.target.checked)}
+              />
+              <span>
+                {t.settingsHideOnCapture}
+                <span className="monitor-meta">{t.settingsHideOnCaptureHint}</span>
+              </span>
+            </label>
+            <label className="radio-option">
+              <input
+                type="checkbox"
+                checked={focusAfterCapture}
+                onChange={(e) => setFocusAfterCapture(e.target.checked)}
+              />
+              <span>
+                {t.settingsFocusAfterCapture}
+                <span className="monitor-meta">{t.settingsFocusAfterCaptureHint}</span>
+              </span>
+            </label>
+          </div>
         </section>
 
         {/* ── Shortcuts ─────────────────────────────────── */}
@@ -99,8 +128,12 @@ export function Settings() {
               <div className="shortcut-keys"><kbd>Print Screen</kbd></div>
             </div>
             <div className="shortcut-row">
-              <span className="shortcut-desc">{t.captureRegion}</span>
+              <span className="shortcut-desc">{t.shortcutActiveWindow}</span>
               <div className="shortcut-keys"><kbd>Alt</kbd><span className="shortcut-plus">+</span><kbd>Print Screen</kbd></div>
+            </div>
+            <div className="shortcut-row">
+              <span className="shortcut-desc">{t.captureRegion}</span>
+              <div className="shortcut-keys"><kbd>Ctrl</kbd><span className="shortcut-plus">+</span><kbd>Print Screen</kbd></div>
             </div>
             <div className="shortcut-row">
               <span className="shortcut-desc">{t.toolSelect} — {lang === 'es' ? 'Borrar anotación' : 'Delete annotation'}</span>

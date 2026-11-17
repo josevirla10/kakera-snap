@@ -144,6 +144,39 @@ fn capture_window_by_id(id: u32) -> Result<String, String> {
     encode_rgba_image(image)
 }
 
+/// Brings the main window to the front. Windows refuses `set_focus` from a background
+/// app (foreground lock) and only flashes the taskbar, so briefly toggle always-on-top
+/// to force it above the window the user is on.
+#[tauri::command]
+fn focus_main_window(app: AppHandle) -> Result<(), String> {
+    let main = app
+        .get_webview_window("main")
+        .ok_or_else(|| "Main window not found".to_string())?;
+    if main.is_minimized().unwrap_or(false) {
+        let _ = main.unminimize();
+    }
+    main.show().map_err(|e| e.to_string())?;
+    let _ = main.set_always_on_top(true);
+    let _ = main.set_focus();
+    let _ = main.set_always_on_top(false);
+    Ok(())
+}
+
+/// Captures the window that currently has keyboard focus (the one the user is on).
+/// Returns None when no capturable window is focused (e.g. the desktop itself).
+#[tauri::command]
+fn capture_focused_window() -> Result<Option<String>, String> {
+    let windows = xcap::Window::all().map_err(|e| e.to_string())?;
+    let Some(window) = windows
+        .into_iter()
+        .find(|w| w.is_focused().unwrap_or(false) && !w.is_minimized().unwrap_or(true))
+    else {
+        return Ok(None);
+    };
+    let image = window.capture_image().map_err(|e| e.to_string())?;
+    encode_rgba_image(image).map(Some)
+}
+
 #[tauri::command]
 fn open_settings(app: AppHandle) -> Result<(), String> {
     if let Some(win) = app.get_webview_window("settings") {
@@ -291,11 +324,11 @@ fn finish_region_capture(
 ) -> Result<(), String> {
     *state.0.lock().unwrap() = None;
 
+    // The main window decides whether to come to the front (see the
+    // "show app after capture" setting) when it handles this event.
     if let Some(main) = app.get_webview_window("main") {
         main.emit("region-captured", &data_url)
             .map_err(|e| e.to_string())?;
-        main.show().map_err(|e| e.to_string())?;
-        main.set_focus().map_err(|e| e.to_string())?;
     }
 
     if let Some(overlay) = app.get_webview_window("overlay") {
@@ -339,6 +372,8 @@ pub fn run() {
                         let name = if shortcut == &Shortcut::new(None, Code::PrintScreen) {
                             Some("hotkey-fullscreen")
                         } else if shortcut == &Shortcut::new(Some(Modifiers::ALT), Code::PrintScreen) {
+                            Some("hotkey-window")
+                        } else if shortcut == &Shortcut::new(Some(Modifiers::CONTROL), Code::PrintScreen) {
                             Some("hotkey-region")
                         } else {
                             None
@@ -355,6 +390,7 @@ pub fn run() {
             let handle = app.handle();
             let _ = handle.global_shortcut().register(Shortcut::new(None, Code::PrintScreen));
             let _ = handle.global_shortcut().register(Shortcut::new(Some(Modifiers::ALT), Code::PrintScreen));
+            let _ = handle.global_shortcut().register(Shortcut::new(Some(Modifiers::CONTROL), Code::PrintScreen));
 
             // Main window: intercept close to hide (app lives in tray)
             if let Some(main_win) = app.get_webview_window("main") {
@@ -436,6 +472,8 @@ pub fn run() {
             capture_all_monitors,
             get_windows,
             capture_window_by_id,
+            capture_focused_window,
+            focus_main_window,
             save_screenshot,
             copy_to_clipboard,
             read_clipboard_image,

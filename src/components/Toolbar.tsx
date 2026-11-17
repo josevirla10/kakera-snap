@@ -8,6 +8,7 @@ interface ToolbarProps {
   onCaptureWindow: () => void
   onSave: () => void
   onCopy: () => void
+  onPaste: () => void
   isCapturing: boolean
   isSaving: boolean
   hasScreenshot: boolean
@@ -21,6 +22,7 @@ export function Toolbar({
   onCaptureWindow,
   onSave,
   onCopy,
+  onPaste,
   isCapturing,
   isSaving,
   hasScreenshot,
@@ -51,6 +53,9 @@ export function Toolbar({
         </button>
         <button className="btn" onClick={onCopy} disabled={!hasScreenshot}>
           {t.copy}
+        </button>
+        <button className="btn" onClick={onPaste} title={`${t.paste} (Ctrl+V)`}>
+          {t.paste}
         </button>
       </div>
       {statusMessage && <span className="status-message">{statusMessage}</span>}
