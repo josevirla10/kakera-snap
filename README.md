@@ -6,8 +6,9 @@
 
 **Captura y anotación de pantalla para Windows**
 
-Capturá la pantalla, una ventana o una región, anotala con flechas, formas, texto y sellos,
-aplicale filtros o una marca de agua, y exportala en el formato que necesites.
+Capturá la pantalla, una ventana, una región o una página entera con scroll, anotala con
+flechas, formas, texto, sellos y lupas, copiá su texto con OCR, embellecela con fondo y sombra,
+y exportala en el formato que necesites.
 
 Parte del ecosistema **Kakera Labs**.
 
@@ -26,9 +27,11 @@ Parte del ecosistema **Kakera Labs**.
 - [Editor](#editor)
 - [Sellos](#sellos)
 - [Texto y fuentes](#texto-y-fuentes)
-- [Filtros y efectos](#filtros-y-efectos)
+- [Menú Imagen](#menú-imagen)
+- [OCR: copiar texto](#ocr-copiar-texto)
 - [Marca de agua](#marca-de-agua)
-- [Exportación](#exportación)
+- [Guardar y exportar](#guardar-y-exportar)
+- [Historial y proyectos](#historial-y-proyectos)
 - [Configuración](#configuración)
 - [Atajos de teclado](#atajos-de-teclado)
 - [Desarrollo](#desarrollo)
@@ -45,12 +48,18 @@ Parte del ecosistema **Kakera Labs**.
 | **Ventana activa** | `Alt + Impr Pant` | Captura la ventana enfocada; si no hay ninguna, captura la pantalla completa |
 | **Ventana a elección** | Botón *Capturar ventana* | Lista las ventanas abiertas con filtro de búsqueda |
 | **Región** | `Ctrl + Impr Pant` o botón *Capturar región* | Selección con el mouse sobre la pantalla congelada, con medidas en vivo |
+| **Con scroll** | Botón *Con scroll* | Marcás el área que se desplaza (una página web, un documento) y la app hace scroll sola, captura cada paso y une todo en una sola imagen |
 | **Desde el portapapeles** | `Ctrl + V` o botón *Pegar* | Sin pestañas abiertas, abre la imagen como pestaña nueva |
+| **Desde un archivo** | `Ctrl + O`, botón *Abrir* o arrastrando a la ventana | PNG, JPG, WebP, BMP, GIF, TIFF, ICO o proyectos `.ksnap` |
 | **Lienzo en blanco** | `Ctrl + N` o botón *Nuevo* | Presets (Full HD, HD, XGA…), tamaño del portapapeles o personalizado; fondo blanco, negro, transparente o de color |
 
 - Las capturas se guardan **sin pérdida y a la resolución física real** del monitor, también con escalado de Windows (125 %, 150 %…).
 - Kakera Snap **se oculta antes de capturar** para no salir en la imagen, y **vuelve al frente** con la captura abierta. Las dos cosas se pueden desactivar.
-- Vive en la **bandeja del sistema**: cerrar la ventana la oculta, y el menú de la bandeja permite capturar sin abrirla.
+- **Temporizador** de 3, 5 o 10 segundos (desde la barra o la configuración), para capturar menús desplegables y tooltips.
+- **Puntero del mouse** en la captura, opcional.
+- **Después de capturar**, puede copiar la imagen al portapapeles y/o guardarla sola en la carpeta de guardado rápido.
+- Vive en la **bandeja del sistema**: cerrar la ventana la oculta, y el menú de la bandeja permite capturar sin abrirla. Puede **iniciar con Windows**, minimizada en la bandeja.
+- **Notificaciones** de Windows cuando una captura queda en segundo plano o se guarda sola.
 - Cada captura abre una **pestaña** propia, con su historial de deshacer/rehacer independiente.
 
 ## Editor
@@ -62,10 +71,14 @@ Parte del ecosistema **Kakera Labs**.
 | **Mover** | Desplaza el lienzo |
 | **Seleccionar** | Selecciona, mueve, redimensiona y rota elementos |
 | **Recortar** | Recorta la imagen, o copia o corta solo una zona |
-| **Flecha** | Flechas con punta, grosor configurable |
+| **Flecha** | Punta al final, en los dos extremos o sin punta; se puede curvar |
+| **Línea** | Línea recta |
+| **Flecha curva** | Flecha con una agarradera en el medio para darle la curva |
 | **Rectángulo** | Con borde, relleno opcional o sin borde |
 | **Formas** | Rectángulo redondeado, óvalo, triángulo, rombo, pentágono, hexágono, octágono, estrellas de 5 y 6 puntas, globo de diálogo |
 | **Resaltador** | Marcador semitransparente con opacidad regulable |
+| **Foco** | Oscurece todo menos un óvalo o un rectángulo, con oscurecido regulable |
+| **Lupa de detalle** | Círculo con zoom (1,5× a 4×) de una zona, unido a ella por una línea; la lupa y la zona se mueven por separado |
 | **Dibujo libre** | Trazo a mano alzada suavizado |
 | **Texto** | Texto libre con fuente, tamaño, negrita, cursiva y contorno |
 | **Cuadro de texto** | Texto con ajuste de línea dentro de un recuadro que crece al escribir; fondo y borde opcionales |
@@ -73,6 +86,7 @@ Parte del ecosistema **Kakera Labs**.
 | **Sellos** | Biblioteca de sellos vectoriales (ver [Sellos](#sellos)) |
 | **Desenfocar** | Oculta datos sensibles desenfocando una zona |
 | **Zoom** | Acerca la vista con un click |
+| **Cuentagotas** | Toma un color de la imagen para la paleta, con una muestra junto al cursor |
 
 ### Editar elementos ya creados
 
@@ -84,7 +98,7 @@ Todo lo que dibujás sigue siendo editable:
 - **Relleno:** sin relleno, color actual, blanco, negro o personalizado, para rectángulos, formas y cuadros de texto.
 - **Orden de capas:** traer al frente o adelante, enviar atrás o al fondo, con click derecho o con atajos.
 - **Copiar y pegar elementos** dentro del lienzo (`Ctrl + C` / `Ctrl + V`).
-- **Deshacer y rehacer** hasta 50 pasos, incluidos los recortes y los filtros.
+- **Deshacer y rehacer** hasta 50 pasos (botones en la barra o `Ctrl + Z` / `Ctrl + Y`), incluidos los recortes, los filtros y los cambios de tamaño.
 
 La selección se marca con un brillo celeste, así siempre ves el color y el grosor reales mientras editás.
 
@@ -92,7 +106,6 @@ La selección se marca con un brillo celeste, así siempre ves el color y el gro
 
 - Zoom de 25 % a 1000 % con `Ctrl + rueda`, centrado en el cursor.
 - Desplazamiento con el botón central del mouse.
-- **Lupa de píxeles** junto al cursor para ubicar con precisión.
 - Pegado de imágenes como capas que se pueden mover, redimensionar y rotar, recortadas a los bordes del lienzo.
 
 ## Sellos
@@ -115,7 +128,9 @@ Los sellos toman el color de la paleta (los cursores mantienen su blanco y negro
 - Tamaño libre de 6 a 300 px, negrita y cursiva.
 - **Contorno** de 0 a 20 px, en negro, blanco, el color actual o uno personalizado.
 
-## Filtros y efectos
+## Menú Imagen
+
+### Filtros y efectos
 
 Panel con **vista previa en vivo** que se aplica a la imagen completa:
 
@@ -123,7 +138,25 @@ Panel con **vista previa en vivo** que se aplica a la imagen completa:
 - **Ajustes:** brillo, contraste, saturación, tono, escala de grises, sepia, invertir, desenfoque, pixelado y viñeta.
 - **Comparar:** mantené apretado el botón para ver el original.
 
-El filtro se procesa a resolución nativa y se puede deshacer. Las anotaciones quedan intactas por encima.
+### Redimensionar
+
+- **Tamaño de imagen:** escala la imagen y sus anotaciones, con proporción fija y atajos de 25 % a 200 %.
+- **Tamaño de lienzo:** agrega o recorta espacio alrededor, con anclaje (9 posiciones) y fondo transparente, blanco, negro o de color.
+
+### Embellecer
+
+Para compartir capturas con estilo: **fondo** degradado, liso o transparente, **margen**, **bordes redondeados**, **sombra** y **marco de ventana** claro u oscuro, con vista previa.
+
+Todo se procesa a resolución nativa y se puede deshacer. Las anotaciones siguen siendo editables: se escalan o se mueven junto con la imagen.
+
+## OCR: copiar texto
+
+Reconoce el texto de una captura con el motor que ya trae Windows, **sin internet**:
+
+- **Imagen → Copiar texto (OCR)** lee la imagen completa.
+- En la herramienta **Recortar**, el botón de texto de la barra flotante lee **solo la zona marcada**.
+
+El texto se copia al portapapeles automáticamente y se puede corregir antes de volver a copiarlo. El idioma se elige entre los instalados en Windows (o automático); para sumar idiomas: *Configuración de Windows → Hora e idioma → Idioma*.
 
 ## Marca de agua
 
@@ -134,10 +167,21 @@ El filtro se procesa a resolución nativa y se puede deshacer. Las anotaciones q
 
 Se usa de dos formas:
 
-1. **Insertarla** con el botón *Marca de agua*, como un elemento más que podés mover y ajustar.
+1. **Insertarla** desde *Imagen → Marca de agua*, como un elemento más que podés mover y ajustar.
 2. **Aplicarla automáticamente** a todo lo que guardás o copiás, sin que aparezca en el editor.
 
-## Exportación
+## Guardar y exportar
+
+| Acción | Atajo | Detalle |
+|---|---|---|
+| **Guardar rápido** | `Ctrl + S` | Sin diálogo, en la carpeta elegida (por defecto `Imágenes\Kakera Snap`), con nombre automático; nunca pisa un archivo existente |
+| **Guardar como…** | `Ctrl + Shift + S` | Elegís carpeta, nombre y formato |
+| **Guardar proyecto** | Menú *Guardar* | Archivo `.ksnap` con la imagen y las anotaciones editables |
+| **Copiar** | Botón *Copiar* | La imagen final al portapapeles |
+
+El **nombre automático** se arma con un patrón configurable: `{date}`, `{time}`, `{year}`, `{month}`, `{day}`, `{hour}`, `{minute}`, `{second}` (por defecto `kakera-snap-{date}-{time}`).
+
+### Formatos
 
 | Formato | Notas |
 |---|---|
@@ -149,8 +193,12 @@ Se usa de dos formas:
 | **GIF** | 256 colores |
 
 - Se exporta siempre a la **resolución nativa** de la imagen, sin importar el zoom.
-- El diálogo de guardar propone el **último formato usado**.
-- **Copiar** deja la imagen final en el portapapeles, lista para pegar.
+- El diálogo de guardar propone el **último formato usado**, que también es el del guardado rápido.
+
+## Historial y proyectos
+
+- **Recientes:** cada captura se guarda sola en un historial (las últimas 60) con sus **anotaciones editables**. Desde el botón *Recientes* la reabrís y seguís editando, incluso después de cerrar la app. Se puede desactivar o borrar.
+- **Proyectos `.ksnap`:** guardan la imagen y todas las anotaciones; se abren con `Ctrl + O` o arrastrándolos a la ventana.
 
 ## Configuración
 
@@ -158,11 +206,11 @@ La ventana de configuración se organiza en pestañas:
 
 | Pestaña | Opciones |
 |---|---|
-| **General** | Monitor a capturar (tarjetas con el monitor dibujado a su proporción real), ocultar al capturar, mostrar la app después de capturar, idioma |
+| **General** | Monitor a capturar (tarjetas con el monitor dibujado a su proporción real), ocultar al capturar, puntero del mouse, mostrar la app después de capturar, temporizador, copiar/guardar después de capturar, notificaciones, historial, iniciar con Windows, idioma |
 | **Apariencia** | Tema, temas personalizados, estilo de los botones de la barra |
-| **Exportación** | Formato por defecto, calidad JPEG |
+| **Exportación** | Carpeta y nombre del guardado rápido, formato por defecto, calidad JPEG |
 | **Marca de agua** | Toda la configuración de la marca de agua |
-| **Atajos** | Lista de atajos de captura, edición y vista |
+| **Atajos** | Atajos de captura configurables (con aviso si otra app los tiene tomados) y lista de atajos del editor |
 | **Acerca de** | Versión |
 
 ### Temas
@@ -181,9 +229,11 @@ Español e inglés.
 
 ## Atajos de teclado
 
-### Captura (globales)
+### Captura (globales, configurables)
 
-| Atajo | Acción |
+Se cambian en *Configuración → Atajos*: tocás *Cambiar* y presionás la combinación. Cada atajo muestra si está activo o si otra aplicación ya lo tiene tomado.
+
+| Atajo por defecto | Acción |
 |---|---|
 | `Impr Pant` | Pantalla completa |
 | `Alt + Impr Pant` | Ventana activa |
@@ -194,6 +244,9 @@ Español e inglés.
 | Atajo | Acción |
 |---|---|
 | `Ctrl + N` | Nuevo lienzo |
+| `Ctrl + O` | Abrir imagen o proyecto |
+| `Ctrl + S` | Guardar rápido |
+| `Ctrl + Shift + S` | Guardar como… |
 | `Ctrl + V` | Pegar imagen o elemento |
 | `Ctrl + C` | Copiar elemento seleccionado |
 | `Supr` | Borrar elemento seleccionado |
@@ -221,7 +274,7 @@ Español e inglés.
 | **Interfaz** | React 19, TypeScript 5.8, Vite 7 |
 | **Lienzo** | Konva 9 + react-konva |
 | **Estado** | Zustand 5 (la configuración persiste en `localStorage`) |
-| **Rust** | `xcap` (captura), `arboard` (portapapeles), `image` (codificación), `fontdb` (fuentes del sistema), `tauri-plugin-global-shortcut`, `tauri-plugin-dialog` |
+| **Rust** | `xcap` (captura), `arboard` (portapapeles), `image` (codificación), `fontdb` (fuentes del sistema), `windows` (puntero, OCR de Windows, scroll), plugins de Tauri `global-shortcut`, `dialog`, `autostart` y `notification` |
 
 ### Requisitos
 
@@ -243,8 +296,9 @@ npm run tauri build  # instalador de producción
 
 ```
 src-tauri/
-  src/lib.rs              Comandos Tauri: captura, portapapeles, guardado multiformato,
-                          fuentes del sistema, atajos globales, bandeja, ventanas
+  src/lib.rs              Comandos Tauri: captura, captura con scroll, portapapeles,
+                          guardado, historial, atajos, OCR, bandeja, ventanas
+  src/native.rs           APIs de Windows: puntero en la captura, OCR, scroll
   tauri.conf.json         Ventanas (principal y configuración)
 
 src/
@@ -257,6 +311,10 @@ src/
     FontPicker.tsx        Selector de fuentes con buscador
     StampPicker.tsx       Selector de sellos
     FiltersModal.tsx      Filtros y efectos
+    ResizeModal.tsx       Tamaño de imagen y de lienzo
+    BeautifyModal.tsx     Embellecer
+    OcrModal.tsx          Texto de la imagen (OCR)
+    HistoryModal.tsx      Capturas recientes
     NewCanvasModal.tsx    Nuevo lienzo
     WindowPickerModal.tsx Captura de ventana a elección
   lib/
@@ -264,9 +322,15 @@ src/
     filters.ts            Filtros y efectos (canvas 2D)
     watermark.ts          Dibujo de la marca de agua
     themes.ts             Temas y cálculo de colores derivados
+    transform.ts          Escalar y mover anotaciones
+    beautify.ts           Fondo, margen, sombra y marco
+    project.ts            Formato de proyecto .ksnap
+    hotkeys.ts            Atajos: grabar y mostrar combinaciones
+    filename.ts           Nombre automático de archivos
   hooks/
     useCapture.ts         Captura, guardado y portapapeles
     useTheme.ts           Aplica el tema en cada ventana
+    useHistorySync.ts     Guarda las pestañas en el historial
   store/
     editorStore.ts        Pestañas, anotaciones, historial
     settingsStore.ts      Configuración persistente
@@ -278,7 +342,8 @@ src/
 
 ## Problemas conocidos
 
-- **Los atajos de captura no responden:** en Windows, cada atajo global lo puede tener una sola app. Si otra herramienta de capturas (por ejemplo, una que arranca con Windows) registró antes `Impr Pant`, `Alt + Impr Pant` o `Ctrl + Impr Pant`, hay que liberar esos atajos en esa app y reiniciar Kakera Snap. También conviene desactivar en Windows *Configuración → Accesibilidad → Teclado → Usar el botón Imprimir pantalla para abrir la recortadura de pantalla*.
+- **Un atajo figura "en uso por otra app":** en Windows, cada atajo global lo puede tener una sola aplicación. Liberalo en la otra herramienta de capturas o elegí otra combinación en *Configuración → Atajos*. Para `Impr Pant` también conviene desactivar *Configuración de Windows → Accesibilidad → Teclado → Usar el botón Imprimir pantalla para abrir la recortadura de pantalla*.
+- **Captura con scroll y elementos fijos:** los encabezados o pies de página fijos (que no se mueven al hacer scroll) pueden repetirse en la imagen final. Conviene marcar solo la zona que se desplaza.
 - **Ventanas protegidas:** el contenido con protección DRM (algunos reproductores de video) se captura en negro. Es una restricción del sistema.
 
 ---
