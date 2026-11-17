@@ -1168,3 +1168,15 @@ body {
   background: var(--border);
   align-self: center;
 }
+
+/* Toolbar styles: text / icons / both (chosen in Settings → General) */
+.toolbar-both .btn {
+  gap: 6px;
+}
+
+.btn.btn-icon-only {
+  justify-content: center;
+  width: 32px;
+  height: 30px;
+  padding: 0;
+}

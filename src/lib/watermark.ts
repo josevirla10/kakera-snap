@@ -156,15 +156,23 @@ export function drawWatermark(
     drawRotated(ctx, stamp, x, y, cfg.rotation)
     return
   }
-  // Tiled: a staggered grid that overshoots the edges so rotation leaves no gaps.
-  const stepX = stamp.width * 1.8
-  const stepY = Math.max(stamp.height * 3, stamp.width * 0.6)
-  const diag = Math.hypot(w, h)
-  let row = 0
-  for (let y = -diag / 2; y < h + diag / 2; y += stepY, row++) {
-    const offset = row % 2 ? stepX / 2 : 0
-    for (let x = -diag / 2 + offset; x < w + diag / 2; x += stepX) {
-      drawRotated(ctx, stamp, x, y, cfg.rotation)
+  // Tiled: a staggered grid centered on the image. Spacing comes from the rotated
+  // stamp's bounding box plus a proportional gap, so text and images (wide or
+  // tall, any rotation) cover the whole canvas evenly without overlapping.
+  const rad = (cfg.rotation * Math.PI) / 180
+  const bw = Math.abs(stamp.width * Math.cos(rad)) + Math.abs(stamp.height * Math.sin(rad))
+  const bh = Math.abs(stamp.width * Math.sin(rad)) + Math.abs(stamp.height * Math.cos(rad))
+  const gap = Math.max(bw, bh) * 0.25
+  const stepX = bw + gap
+  const stepY = bh + gap
+  // Rows/columns needed on each side of the center, plus one extra so the
+  // staggered offset and partial stamps at the edges are covered too.
+  const rows = Math.ceil(h / 2 / stepY) + 1
+  const cols = Math.ceil(w / 2 / stepX) + 1
+  for (let r = -rows; r <= rows; r++) {
+    const offset = r % 2 ? stepX / 2 : 0
+    for (let c = -cols; c <= cols; c++) {
+      drawRotated(ctx, stamp, w / 2 + c * stepX + offset, h / 2 + r * stepY, cfg.rotation)
     }
   }
 }

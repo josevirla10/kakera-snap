@@ -35,36 +35,71 @@ body {
 
 .settings-root {
   display: flex;
-  flex-direction: column;
   height: 100vh;
   overflow: hidden;
 }
 
-/* ── Header ─────────────────────────────────────────── */
+/* ── Side navigation (tabs) ──────────────────────────── */
 
-.settings-header {
+.settings-nav {
   display: flex;
-  align-items: center;
-  height: 48px;
-  padding: 0 20px;
-  background: var(--bg-surface);
-  border-bottom: 1px solid var(--border);
+  flex-direction: column;
+  gap: 2px;
+  width: 190px;
   flex-shrink: 0;
+  padding: 16px 10px;
+  background: var(--bg-surface);
+  border-right: 1px solid var(--border);
 }
 
-.settings-header h1 {
+.settings-nav-title {
+  padding: 0 10px 14px;
   font-size: 14px;
   font-weight: 600;
   color: var(--text-primary);
   letter-spacing: 0.02em;
 }
 
+.settings-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 34px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.1s, color 0.1s;
+}
+
+.settings-nav-item svg {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+
+.settings-nav-item:hover {
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+}
+
+.settings-nav-item.active {
+  background: rgba(124, 92, 252, 0.18);
+  color: var(--accent-hover);
+}
+
 /* ── Body ────────────────────────────────────────────── */
 
 .settings-body {
   flex: 1;
+  min-width: 0;
   overflow-y: auto;
-  padding: 20px;
+  padding: 24px 28px;
   display: flex;
   flex-direction: column;
   gap: 24px;

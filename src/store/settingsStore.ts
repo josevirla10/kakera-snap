@@ -6,6 +6,9 @@ import { DEFAULT_WATERMARK, type WatermarkConfig } from '../lib/watermark'
 export const EXPORT_FORMATS = ['png', 'jpg', 'webp', 'bmp', 'tiff', 'gif'] as const
 export type ExportFormat = typeof EXPORT_FORMATS[number]
 
+/** How the main toolbar's actions are shown. */
+export type ToolbarStyle = 'text' | 'icons' | 'both'
+
 export type MonitorSelection =
   | { type: 'primary' }
   | { type: 'index'; index: number }
@@ -21,12 +24,14 @@ interface SettingsStore {
   /** Last format saved with; proposed first in the Save dialog. */
   exportFormat: ExportFormat
   jpegQuality: number
+  toolbarStyle: ToolbarStyle
   setMonitorSelection: (sel: MonitorSelection) => void
   setHideOnCapture: (hide: boolean) => void
   setFocusAfterCapture: (focus: boolean) => void
   updateWatermark: (patch: Partial<WatermarkConfig>) => void
   setExportFormat: (f: ExportFormat) => void
   setJpegQuality: (q: number) => void
+  setToolbarStyle: (s: ToolbarStyle) => void
 }
 
 const STORAGE_KEY = 'kakera-snap-settings'
@@ -40,12 +45,14 @@ export const useSettingsStore = create<SettingsStore>()(
       watermark: DEFAULT_WATERMARK,
       exportFormat: 'png',
       jpegQuality: 92,
+      toolbarStyle: 'text',
       setMonitorSelection: (sel) => set({ monitorSelection: sel }),
       setHideOnCapture: (hide) => set({ hideOnCapture: hide }),
       setFocusAfterCapture: (focus) => set({ focusAfterCapture: focus }),
       updateWatermark: (patch) => set((s) => ({ watermark: { ...s.watermark, ...patch } })),
       setExportFormat: (f) => set({ exportFormat: f }),
       setJpegQuality: (q) => set({ jpegQuality: q }),
+      setToolbarStyle: (st) => set({ toolbarStyle: st }),
     }),
     {
       name: STORAGE_KEY,

@@ -84,6 +84,15 @@ const es: Strings = {
   settingsExportFormat: 'Formato por defecto (se actualiza al último que uses al guardar)',
   settingsJpegQuality: 'Calidad JPEG',
   settingsJpegQualityHint: 'PNG, WebP, BMP y TIFF son sin pérdida; JPEG no tiene transparencia (se aplana sobre blanco)',
+  settingsTabGeneral: 'General',
+  settingsShortcutsCapture: 'Captura (globales)',
+  settingsShortcutsEditor: 'Editor',
+  settingsShortcutsView: 'Vista',
+  settingsAppearanceSection: 'Apariencia',
+  settingsToolbarStyle: 'Botones de la barra',
+  toolbarStyleText: 'Texto',
+  toolbarStyleIcons: 'Íconos',
+  toolbarStyleBoth: 'Ícono + texto',
 
   // Empty state
   emptyStateHint: 'Hacé click en',

@@ -82,6 +82,15 @@ export interface Strings {
   settingsExportFormat: string
   settingsJpegQuality: string
   settingsJpegQualityHint: string
+  settingsTabGeneral: string
+  settingsShortcutsCapture: string
+  settingsShortcutsEditor: string
+  settingsShortcutsView: string
+  settingsAppearanceSection: string
+  settingsToolbarStyle: string
+  toolbarStyleText: string
+  toolbarStyleIcons: string
+  toolbarStyleBoth: string
 
   // Empty state
   emptyStateHint: string
@@ -254,6 +263,15 @@ const en: Strings = {
   settingsExportFormat: 'Default format (updates to the last one you save with)',
   settingsJpegQuality: 'JPEG quality',
   settingsJpegQualityHint: 'PNG, WebP, BMP and TIFF are lossless; JPEG has no transparency (flattened onto white)',
+  settingsTabGeneral: 'General',
+  settingsShortcutsCapture: 'Capture (global)',
+  settingsShortcutsEditor: 'Editor',
+  settingsShortcutsView: 'View',
+  settingsAppearanceSection: 'Appearance',
+  settingsToolbarStyle: 'Toolbar buttons',
+  toolbarStyleText: 'Text',
+  toolbarStyleIcons: 'Icons',
+  toolbarStyleBoth: 'Icon + text',
 
   emptyStateHint: 'Click',
   emptyStateAction: 'Capture Screen',
