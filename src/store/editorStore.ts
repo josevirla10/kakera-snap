@@ -36,10 +36,22 @@ function moveAnnotation(list: Annotation[], id: string, order: LayerOrder): Anno
   return list
 }
 
+export interface AddTabOptions {
+  title?: string
+  /** Pre-existing annotations, when opening a project. */
+  annotations?: Annotation[]
+  /** Reuse a history entry (reopening from history) instead of creating one. */
+  historyId?: string
+}
+
 export interface Tab {
   id: string
   screenshot: ScreenshotData
-  captureType: 'fullscreen' | 'region' | 'window' | 'blank'
+  captureType: 'fullscreen' | 'region' | 'window' | 'blank' | 'file'
+  /** Shown instead of the generated label (e.g. an opened file's name). */
+  title?: string
+  /** Entry in the capture history this tab saves into. */
+  historyId: string
   index: number
   annotations: Annotation[]
   numberCounter: number
@@ -71,7 +83,7 @@ interface EditorStore {
   /** Stamp placed by the Stamp tool (id from src/lib/stamps.ts). */
   stampId: string
 
-  addTab: (screenshot: ScreenshotData, captureType: Tab['captureType']) => string
+  addTab: (screenshot: ScreenshotData, captureType: Tab['captureType'], opts?: AddTabOptions) => string
   closeTab: (id: string) => void
   setActiveTab: (id: string) => void
 
@@ -126,9 +138,12 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   fillColor: null,
   stampId: DEFAULT_STAMP_ID,
 
-  addTab: (screenshot, captureType) => {
+  addTab: (screenshot, captureType, opts = {}) => {
     const id = crypto.randomUUID()
     const index = get().tabCounter + 1
+    const annotations = opts.annotations ?? []
+    // Keep numbering after the highest number badge already present.
+    const maxNumber = annotations.reduce((m, a) => (a.type === 'number' ? Math.max(m, a.value) : m), 0)
     set((state) => ({
       tabs: [
         ...state.tabs,
@@ -136,9 +151,11 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
           id,
           screenshot,
           captureType,
+          title: opts.title,
+          historyId: opts.historyId ?? crypto.randomUUID(),
           index,
-          annotations: [],
-          numberCounter: 1,
+          annotations,
+          numberCounter: maxNumber + 1,
           history: [],
           future: [],
         },

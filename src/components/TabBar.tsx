@@ -2,6 +2,7 @@ import { useLanguage } from '../context/LanguageContext'
 import { useEditorStore, type Tab } from '../store/editorStore'
 
 function getLabel(tab: Tab, fullscreenLabel: string, regionLabel: string, windowLabel: string, blankLabel: string): string {
+  if (tab.title) return tab.title
   if (tab.captureType === 'fullscreen') return `${fullscreenLabel} ${tab.index}`
   if (tab.captureType === 'region') return `${regionLabel} ${tab.index}`
   if (tab.captureType === 'blank') return `${blankLabel} ${tab.index}`

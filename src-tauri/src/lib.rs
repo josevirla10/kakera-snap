@@ -1,8 +1,10 @@
 use base64::{engine::general_purpose, Engine};
+use std::collections::HashMap;
 use std::io::Cursor;
+use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
-use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 #[derive(serde::Serialize)]
 struct MonitorInfo {
@@ -452,39 +454,274 @@ fn cancel_region_capture(
     Ok(())
 }
 
+// ── Global hotkeys (user-configurable) ───────────────────────────────────────
+
+/// Registered shortcut id → event emitted to the main window.
+struct HotkeyState(Mutex<HashMap<u32, String>>);
+
+#[derive(serde::Deserialize)]
+struct HotkeyConfig {
+    fullscreen: String,
+    window: String,
+    region: String,
+}
+
+#[derive(serde::Serialize)]
+struct HotkeyResult {
+    action: String,
+    accelerator: String,
+    ok: bool,
+    /// "invalid" (couldn't parse) or "taken" (another app owns it).
+    error: Option<String>,
+}
+
+/// Replaces all capture hotkeys. Each one reports whether it could be
+/// registered, so the UI can warn when another app already owns a combination.
+/// An empty accelerator disables that action.
+#[tauri::command]
+fn set_hotkeys(app: AppHandle, state: State<'_, HotkeyState>, config: HotkeyConfig) -> Vec<HotkeyResult> {
+    let gs = app.global_shortcut();
+    let _ = gs.unregister_all();
+    let mut map = state.0.lock().unwrap();
+    map.clear();
+    let mut results = Vec::new();
+    for (action, accel) in [
+        ("fullscreen", config.fullscreen),
+        ("window", config.window),
+        ("region", config.region),
+    ] {
+        let accel = accel.trim().to_string();
+        if accel.is_empty() {
+            results.push(HotkeyResult { action: action.into(), accelerator: accel, ok: true, error: None });
+            continue;
+        }
+        let result = match accel.parse::<Shortcut>() {
+            Err(_) => HotkeyResult { action: action.into(), accelerator: accel, ok: false, error: Some("invalid".into()) },
+            Ok(sc) => match gs.register(sc) {
+                Ok(()) => {
+                    map.insert(sc.id(), format!("hotkey-{action}"));
+                    HotkeyResult { action: action.into(), accelerator: accel, ok: true, error: None }
+                }
+                Err(_) => HotkeyResult { action: action.into(), accelerator: accel, ok: false, error: Some("taken".into()) },
+            },
+        };
+        results.push(result);
+    }
+    results
+}
+
+/// Turns capture hotkeys off (while the user records a new combination,
+/// so pressing it doesn't trigger a capture).
+#[tauri::command]
+fn suspend_hotkeys(app: AppHandle, state: State<'_, HotkeyState>) {
+    let _ = app.global_shortcut().unregister_all();
+    state.0.lock().unwrap().clear();
+}
+
+// ── Files ────────────────────────────────────────────────────────────────────
+
+fn default_folder(app: &AppHandle) -> Result<PathBuf, String> {
+    Ok(app.path().picture_dir().map_err(|e| e.to_string())?.join("Kakera Snap"))
+}
+
+/// Where quick-saves go when the user hasn't picked a folder: Pictures\Kakera Snap.
+#[tauri::command]
+fn default_save_folder(app: AppHandle) -> Result<String, String> {
+    Ok(default_folder(&app)?.to_string_lossy().into_owned())
+}
+
+/// Saves without a dialog into `folder` (or the default one), never overwriting:
+/// a "-1", "-2"… suffix is added if the name is taken. Returns the final path.
+#[tauri::command]
+fn quick_save(
+    app: AppHandle,
+    folder: Option<String>,
+    base_name: String,
+    ext: String,
+    data: String,
+    jpeg_quality: Option<u8>,
+) -> Result<String, String> {
+    let dir = match folder.filter(|f| !f.trim().is_empty()) {
+        Some(f) => PathBuf::from(f),
+        None => default_folder(&app)?,
+    };
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let safe: String = base_name
+        .chars()
+        .map(|c| if "<>:\"/\\|?*".contains(c) || c.is_control() { '-' } else { c })
+        .collect();
+    let safe = if safe.trim().is_empty() { "kakera-snap".to_string() } else { safe.trim().to_string() };
+    let mut path = dir.join(format!("{safe}.{ext}"));
+    let mut n = 1;
+    while path.exists() {
+        path = dir.join(format!("{safe}-{n}.{ext}"));
+        n += 1;
+    }
+    let path_str = path.to_string_lossy().into_owned();
+    save_screenshot(path_str.clone(), data, jpeg_quality)?;
+    Ok(path_str)
+}
+
+/// Opens Explorer with the file selected (or the folder itself).
+#[tauri::command]
+fn reveal_path(path: String) -> Result<(), String> {
+    let p = PathBuf::from(&path);
+    let mut cmd = std::process::Command::new("explorer");
+    if p.is_dir() { cmd.arg(&path); } else { cmd.arg(format!("/select,{path}")); }
+    cmd.spawn().map(|_| ()).map_err(|e| e.to_string())
+}
+
+/// Reads any image the `image` crate understands and returns it as a PNG data URL.
+#[tauri::command]
+fn read_image_file(path: String) -> Result<String, String> {
+    let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+    let img = image::load_from_memory(&bytes).map_err(|e| e.to_string())?;
+    encode_rgba_image(img.to_rgba8())
+}
+
+#[tauri::command]
+fn read_text_file(path: String) -> Result<String, String> {
+    std::fs::read_to_string(&path).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn write_text_file(path: String, contents: String) -> Result<(), String> {
+    std::fs::write(&path, contents).map_err(|e| e.to_string())
+}
+
+// ── Capture history ──────────────────────────────────────────────────────────
+// Each entry is a project file (`{id}.ksnap`, same format as "Save project") plus
+// a small JPEG thumbnail, in the app data folder.
+
+const HISTORY_LIMIT: usize = 60;
+
+fn history_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("history");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    Ok(dir)
+}
+
+fn safe_id(id: &str) -> Result<&str, String> {
+    if !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+        Ok(id)
+    } else {
+        Err("Invalid history id".into())
+    }
+}
+
+#[derive(serde::Serialize)]
+struct HistoryEntry {
+    id: String,
+    modified_ms: u64,
+    thumb: Option<String>,
+}
+
+/// Creates or updates a history entry, then keeps only the newest HISTORY_LIMIT.
+#[tauri::command]
+fn history_put(app: AppHandle, id: String, project: String, thumb: String) -> Result<(), String> {
+    let dir = history_dir(&app)?;
+    let id = safe_id(&id)?;
+    std::fs::write(dir.join(format!("{id}.ksnap")), project).map_err(|e| e.to_string())?;
+    let b64 = thumb.split(',').nth(1).unwrap_or(&thumb);
+    if let Ok(bytes) = general_purpose::STANDARD.decode(b64) {
+        let _ = std::fs::write(dir.join(format!("{id}.thumb")), bytes);
+    }
+    let mut entries = history_files(&dir);
+    if entries.len() > HISTORY_LIMIT {
+        entries.sort_by(|a, b| b.1.cmp(&a.1));
+        for (old_id, _) in entries.into_iter().skip(HISTORY_LIMIT) {
+            let _ = std::fs::remove_file(dir.join(format!("{old_id}.ksnap")));
+            let _ = std::fs::remove_file(dir.join(format!("{old_id}.thumb")));
+        }
+    }
+    Ok(())
+}
+
+fn history_files(dir: &PathBuf) -> Vec<(String, u64)> {
+    let Ok(read) = std::fs::read_dir(dir) else { return Vec::new() };
+    read.filter_map(|e| e.ok())
+        .filter_map(|e| {
+            let path = e.path();
+            if path.extension()?.to_str()? != "ksnap" { return None; }
+            let id = path.file_stem()?.to_str()?.to_string();
+            let modified = e.metadata().ok()?.modified().ok()?
+                .duration_since(std::time::UNIX_EPOCH).ok()?.as_millis() as u64;
+            Some((id, modified))
+        })
+        .collect()
+}
+
+#[tauri::command]
+fn history_list(app: AppHandle) -> Result<Vec<HistoryEntry>, String> {
+    let dir = history_dir(&app)?;
+    let mut files = history_files(&dir);
+    files.sort_by(|a, b| b.1.cmp(&a.1));
+    Ok(files
+        .into_iter()
+        .map(|(id, modified_ms)| {
+            let thumb = std::fs::read(dir.join(format!("{id}.thumb")))
+                .ok()
+                .map(|b| format!("data:image/jpeg;base64,{}", general_purpose::STANDARD.encode(b)));
+            HistoryEntry { id, modified_ms, thumb }
+        })
+        .collect())
+}
+
+#[tauri::command]
+fn history_get(app: AppHandle, id: String) -> Result<String, String> {
+    let dir = history_dir(&app)?;
+    std::fs::read_to_string(dir.join(format!("{}.ksnap", safe_id(&id)?))).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn history_delete(app: AppHandle, id: String) -> Result<(), String> {
+    let dir = history_dir(&app)?;
+    let id = safe_id(&id)?;
+    let _ = std::fs::remove_file(dir.join(format!("{id}.ksnap")));
+    let _ = std::fs::remove_file(dir.join(format!("{id}.thumb")));
+    Ok(())
+}
+
+#[tauri::command]
+fn history_clear(app: AppHandle) -> Result<(), String> {
+    let dir = history_dir(&app)?;
+    for (id, _) in history_files(&dir) {
+        let _ = std::fs::remove_file(dir.join(format!("{id}.ksnap")));
+        let _ = std::fs::remove_file(dir.join(format!("{id}.thumb")));
+    }
+    Ok(())
+}
+
 // ── App entry ─────────────────────────────────────────────────────────────────
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .manage(OverlayState(Mutex::new(None)))
+        .manage(HotkeyState(Mutex::new(HashMap::new())))
         .plugin(tauri_plugin_dialog::init())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, shortcut, event| {
                     if event.state == ShortcutState::Pressed {
-                        let name = if shortcut == &Shortcut::new(None, Code::PrintScreen) {
-                            Some("hotkey-fullscreen")
-                        } else if shortcut == &Shortcut::new(Some(Modifiers::ALT), Code::PrintScreen) {
-                            Some("hotkey-window")
-                        } else if shortcut == &Shortcut::new(Some(Modifiers::CONTROL), Code::PrintScreen) {
-                            Some("hotkey-region")
-                        } else {
-                            None
-                        };
+                        // Which action this is depends on the user's configuration (set_hotkeys).
+                        let name = app
+                            .state::<HotkeyState>()
+                            .0
+                            .lock()
+                            .unwrap()
+                            .get(&shortcut.id())
+                            .cloned();
                         if let (Some(name), Some(win)) = (name, app.get_webview_window("main")) {
-                            let _ = win.emit(name, ());
+                            let _ = win.emit(&name, ());
                         }
                     }
                 })
                 .build(),
         )
         .setup(|app| {
-            // Register global shortcuts (ignore "already registered" errors from hot-reloads)
-            let handle = app.handle();
-            let _ = handle.global_shortcut().register(Shortcut::new(None, Code::PrintScreen));
-            let _ = handle.global_shortcut().register(Shortcut::new(Some(Modifiers::ALT), Code::PrintScreen));
-            let _ = handle.global_shortcut().register(Shortcut::new(Some(Modifiers::CONTROL), Code::PrintScreen));
+            // Capture hotkeys are registered by the main window on load (set_hotkeys),
+            // from the user's saved configuration.
 
             // Main window: intercept close to hide (app lives in tray)
             if let Some(main_win) = app.get_webview_window("main") {
@@ -578,6 +815,19 @@ pub fn run() {
             finish_region_capture,
             cancel_region_capture,
             open_settings,
+            set_hotkeys,
+            suspend_hotkeys,
+            default_save_folder,
+            quick_save,
+            reveal_path,
+            read_image_file,
+            read_text_file,
+            write_text_file,
+            history_put,
+            history_list,
+            history_get,
+            history_delete,
+            history_clear,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

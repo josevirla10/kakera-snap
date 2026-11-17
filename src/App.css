@@ -1261,3 +1261,173 @@ body {
   font-family: system-ui, sans-serif;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
 }
+
+/* ── Toolbar: dropdown menus & badges ────────────────── */
+.toolbar-menu {
+  position: relative;
+}
+
+.toolbar-menu .btn {
+  gap: 6px;
+}
+
+.btn-caret {
+  font-size: 9px;
+  opacity: 0.7;
+}
+
+.btn-badge {
+  margin-left: 4px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 16px;
+}
+
+.toolbar-menu-list {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 30;
+  min-width: 220px;
+  padding: 4px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 12px 32px var(--shadow);
+}
+
+.toolbar-menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  padding: 7px 10px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.toolbar-menu-item:hover:not(:disabled) {
+  background: var(--bg-elevated);
+}
+
+.toolbar-menu-item:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.toolbar-menu-item kbd {
+  font-family: inherit;
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+/* ── Empty state extras ──────────────────────────────── */
+.empty-sub {
+  font-size: 12px !important;
+  opacity: 0.8;
+}
+
+.empty-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+/* ── History gallery ─────────────────────────────────── */
+.history-modal {
+  width: min(860px, 94vw);
+  max-height: 86vh;
+}
+
+.history-body {
+  flex: 1;
+  min-height: 200px;
+  overflow-y: auto;
+  padding: 16px;
+}
+
+.history-note {
+  padding: 40px 0;
+  text-align: center;
+  color: var(--text-muted);
+}
+
+.history-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 12px;
+}
+
+.history-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.history-thumb {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 16 / 10;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 8px;
+  border: 1.5px solid var(--border);
+  background: var(--bg-elevated);
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: border-color 0.12s, transform 0.12s;
+}
+
+.history-thumb:hover {
+  border-color: var(--accent);
+  transform: translateY(-1px);
+}
+
+.history-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.history-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 2px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.history-delete {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  border-radius: 4px;
+  padding: 0 4px;
+}
+
+.history-delete:hover {
+  color: #ef4444;
+  background: var(--bg-elevated);
+}
+
+.history-hint {
+  font-size: 11px;
+  color: var(--text-muted);
+  align-self: center;
+}

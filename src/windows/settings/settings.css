@@ -746,3 +746,60 @@ kbd {
   border-color: #ef4444;
   color: #ef4444;
 }
+
+/* ── Hotkey recorder ─────────────────────────────────── */
+.hotkey-row {
+  gap: 12px;
+}
+
+.hotkey-row.recording {
+  background: var(--accent-softer);
+  outline: 1px solid var(--accent-line);
+}
+
+.hotkey-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.hotkey-controls .wm-btn {
+  height: 26px;
+  font-size: 11px;
+}
+
+.hotkey-status {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 7px;
+  border-radius: 999px;
+}
+
+.hotkey-status.ok { background: rgba(74, 222, 128, 0.16); color: #4ade80; }
+.hotkey-status.bad { background: rgba(248, 113, 113, 0.16); color: #f87171; }
+.hotkey-status.off { background: var(--bg-elevated); color: var(--text-muted); }
+
+.hotkey-recording {
+  font-size: 12px;
+  color: var(--accent-hover);
+}
+
+.link-btn {
+  align-self: flex-start;
+  border: none;
+  background: transparent;
+  color: var(--accent-hover);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  padding: 0;
+}
+
+.link-btn:hover {
+  text-decoration: underline;
+}
+
+.wm-hint code {
+  font-family: ui-monospace, Consolas, monospace;
+  color: var(--text-primary);
+}

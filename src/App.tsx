@@ -8,6 +8,13 @@ import { ToolsSidebar } from './components/ToolsSidebar'
 import { WindowPickerModal } from './components/WindowPickerModal'
 import { NewCanvasModal } from './components/NewCanvasModal'
 import { FiltersModal } from './components/FiltersModal'
+import { HistoryModal } from './components/HistoryModal'
+import { open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialog'
+import { getCurrentWebview } from '@tauri-apps/api/webview'
+import { registerHotkeys, formatAccelerator } from './lib/hotkeys'
+import { PROJECT_EXTENSION, parseProject, tabToProject } from './lib/project'
+import { buildFileName } from './lib/filename'
+import { useHistorySync } from './hooks/useHistorySync'
 import { useSettingsStore } from './store/settingsStore'
 import {
   applyWatermarkToDataUrl, drawWatermark, isWatermarkConfigured,
@@ -20,20 +27,77 @@ import { useLanguage } from './context/LanguageContext'
 import './App.css'
 
 function App() {
-  const { t } = useLanguage()
-  const { captureFullscreen, captureRegion, saveToFile, copyToClipboard } = useCapture(t)
+  const { t, lang } = useLanguage()
+  const { captureFullscreen, captureRegion, saveToFile, quickSave, copyToClipboard } = useCapture(t)
   useTheme()
+  useHistorySync()
   const { tabs, activeTabId, isCapturing, isSaving, statusMessage, addTab, setStatus } = useEditorStore()
   const activeTab = tabs.find((tab) => tab.id === activeTabId) ?? null
   const stageRef = useRef<Konva.Stage>(null)
   const [showWindowPicker, setShowWindowPicker] = useState(false)
   const [showNewCanvas, setShowNewCanvas] = useState(false)
   const [showFilters, setShowFilters] = useState(false)
+  const [showHistory, setShowHistory] = useState(false)
 
-  const flashStatus = (msg: string) => {
+  const flashStatus = (msg: string, ms = 2000) => {
     setStatus(msg)
-    setTimeout(() => setStatus(null), 2000)
+    setTimeout(() => setStatus(null), ms)
   }
+
+  // Register the user's capture hotkeys once, and warn about any another app owns.
+  useEffect(() => {
+    registerHotkeys(useSettingsStore.getState().hotkeys).then((results) => {
+      const taken = results.filter((r) => !r.ok)
+      if (taken.length) {
+        const keys = taken.map((r) => formatAccelerator(r.accelerator, lang)).join(', ')
+        flashStatus(`${t.hotkeysTakenWarning} ${keys}`, 8000)
+      }
+    }).catch(() => {})
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  /** Opens an image file (any common format) or a .ksnap project in a new tab. */
+  const openPath = async (path: string) => {
+    const name = path.split(/[\\/]/).pop() ?? path
+    try {
+      if (name.toLowerCase().endsWith(`.${PROJECT_EXTENSION}`)) {
+        const project = parseProject(await invoke<string>('read_text_file', { path }))
+        addTab(project.screenshot, project.captureType, {
+          title: project.title ?? name.replace(/\.[^.]+$/, ''), annotations: project.annotations,
+        })
+        return
+      }
+      const dataUrl = await invoke<string>('read_image_file', { path })
+      const img = new window.Image()
+      img.onload = () => addTab(
+        { dataUrl, width: img.naturalWidth, height: img.naturalHeight, capturedAt: new Date() },
+        'file', { title: name },
+      )
+      img.src = dataUrl
+    } catch (err) {
+      flashStatus(`${t.openFailed}: ${err}`, 4000)
+    }
+  }
+
+  const handleOpen = async () => {
+    const picked = await openDialog({
+      multiple: true,
+      filters: [
+        { name: t.openFileFilter, extensions: ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif', 'tif', 'tiff', 'ico', PROJECT_EXTENSION] },
+      ],
+    }).catch(() => null)
+    const paths = Array.isArray(picked) ? picked : picked ? [picked] : []
+    for (const path of paths) await openPath(path)
+  }
+
+  // Drag & drop files onto the window.
+  useEffect(() => {
+    const unlisten = getCurrentWebview().onDragDropEvent((event) => {
+      if (event.payload.type === 'drop') event.payload.paths.forEach((p) => { openPath(p) })
+    })
+    return () => { unlisten.then((fn) => fn()) }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [t])
 
   /** Opens the clipboard image as a new tab (used when no tab is open). */
   const pasteAsNewTab = async () => {
@@ -60,9 +124,21 @@ function App() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'n') {
+      const mod = e.metaKey || e.ctrlKey
+      const key = e.key.toLowerCase()
+      if (mod && key === 'n') {
         e.preventDefault()
         setShowNewCanvas(true)
+      }
+      if (mod && key === 'o') {
+        e.preventDefault()
+        handleOpen()
+      }
+      // Ctrl+S quick-saves to the configured folder; Ctrl+Shift+S asks where.
+      if (mod && key === 's' && activeTab) {
+        e.preventDefault()
+        if (e.shiftKey) handleSaveAs()
+        else handleQuickSave()
       }
       // Paste with no tab open: EditorCanvas handles paste when a tab is active.
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'v' && !activeTab) {
@@ -132,9 +208,30 @@ function App() {
     }
   }
 
-  const handleSave = async () => {
+  const handleSaveAs = async () => {
     const dataUrl = await getExportDataUrl()
     if (dataUrl) saveToFile(dataUrl)
+  }
+
+  const handleQuickSave = async () => {
+    const dataUrl = await getExportDataUrl()
+    if (dataUrl) quickSave(dataUrl)
+  }
+
+  /** Saves the tab as an editable .ksnap project (image + annotations). */
+  const handleSaveProject = async () => {
+    if (!activeTab) return
+    const path = await saveDialog({
+      filters: [{ name: t.projectFilter, extensions: [PROJECT_EXTENSION] }],
+      defaultPath: `${activeTab.title?.replace(/\.[^.]+$/, '') ?? buildFileName(useSettingsStore.getState().filenamePattern)}.${PROJECT_EXTENSION}`,
+    }).catch(() => null)
+    if (!path) return
+    try {
+      await invoke('write_text_file', { path, contents: tabToProject(activeTab) })
+      flashStatus(`${t.savedTo} ${path}`, 4000)
+    } catch (err) {
+      flashStatus(`${t.saveFailed}: ${err}`, 4000)
+    }
   }
 
   const handleCopy = async () => {
@@ -180,15 +277,23 @@ function App() {
   return (
     <div className="app">
       <Toolbar
-        onNew={() => setShowNewCanvas(true)}
-        onCapture={captureFullscreen}
-        onCaptureRegion={captureRegion}
-        onCaptureWindow={() => setShowWindowPicker(true)}
-        onSave={handleSave}
-        onCopy={handleCopy}
-        onPaste={handlePaste}
-        onEffects={() => setShowFilters(true)}
-        onWatermark={handleInsertWatermark}
+        actions={{
+          onNew: () => setShowNewCanvas(true),
+          onOpen: handleOpen,
+          onHistory: () => setShowHistory(true),
+          onCapture: captureFullscreen,
+          onCaptureRegion: captureRegion,
+          onCaptureWindow: () => setShowWindowPicker(true),
+          onQuickSave: handleQuickSave,
+          onSaveAs: handleSaveAs,
+          onSaveProject: handleSaveProject,
+          onCopy: handleCopy,
+          onPaste: handlePaste,
+          imageMenu: [
+            { label: t.effects, onClick: () => setShowFilters(true) },
+            { label: t.insertWatermark, onClick: handleInsertWatermark },
+          ],
+        }}
         isCapturing={isCapturing}
         isSaving={isSaving}
         hasScreenshot={!!activeTab}
@@ -206,7 +311,7 @@ function App() {
               annotations={activeTab.annotations}
               stageRef={stageRef}
               onCopy={handleCopy}
-              onSave={handleSave}
+              onSave={handleSaveAs}
             />
           ) : (
             <div className="empty-state">
@@ -214,6 +319,11 @@ function App() {
               <p>
                 {t.emptyStateHint} <strong>{t.emptyStateAction}</strong> {t.emptyStateSuffix}
               </p>
+              <p className="empty-sub">{t.emptyStateDrop}</p>
+              <div className="empty-actions">
+                <button className="btn" onClick={handleOpen}>{t.openFile}</button>
+                <button className="btn" onClick={() => setShowHistory(true)}>{t.historyButton}</button>
+              </div>
             </div>
           )}
         </main>
@@ -226,6 +336,8 @@ function App() {
       {showNewCanvas && (
         <NewCanvasModal onClose={() => setShowNewCanvas(false)} />
       )}
+
+      {showHistory && <HistoryModal onClose={() => setShowHistory(false)} />}
 
       {showFilters && activeTab && (
         <FiltersModal tabId={activeTab.id} onClose={() => setShowFilters(false)} />

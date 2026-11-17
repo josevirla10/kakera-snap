@@ -2,6 +2,8 @@ import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { DEFAULT_WATERMARK, type WatermarkConfig } from '../lib/watermark'
 import { DEFAULT_THEME_CHOICE, type Theme, type ThemeChoice } from '../lib/themes'
+import { DEFAULT_HOTKEYS, type HotkeyAction, type HotkeyConfig } from '../lib/hotkeys'
+import { DEFAULT_FILENAME_PATTERN } from '../lib/filename'
 
 /** File formats the Save dialog offers (encoded in Rust by `save_screenshot`). */
 export const EXPORT_FORMATS = ['png', 'jpg', 'webp', 'bmp', 'tiff', 'gif'] as const
@@ -28,6 +30,16 @@ interface SettingsStore {
   toolbarStyle: ToolbarStyle
   theme: ThemeChoice
   customThemes: Theme[]
+  hotkeys: HotkeyConfig
+  /** Quick-save (Ctrl+S) folder; null = Pictures\Kakera Snap. */
+  saveFolder: string | null
+  filenamePattern: string
+  copyAfterCapture: boolean
+  saveAfterCapture: boolean
+  /** Seconds to wait before capturing (0 = immediately). */
+  captureDelay: number
+  /** Keep recent captures (editable) to reopen later. */
+  historyEnabled: boolean
   setMonitorSelection: (sel: MonitorSelection) => void
   setHideOnCapture: (hide: boolean) => void
   setFocusAfterCapture: (focus: boolean) => void
@@ -39,6 +51,14 @@ interface SettingsStore {
   /** Adds or replaces a custom theme (matched by id). */
   saveCustomTheme: (t: Theme) => void
   deleteCustomTheme: (id: string) => void
+  setHotkey: (action: HotkeyAction, accelerator: string) => void
+  setHotkeys: (config: HotkeyConfig) => void
+  setSaveFolder: (folder: string | null) => void
+  setFilenamePattern: (pattern: string) => void
+  setCopyAfterCapture: (v: boolean) => void
+  setSaveAfterCapture: (v: boolean) => void
+  setCaptureDelay: (seconds: number) => void
+  setHistoryEnabled: (v: boolean) => void
 }
 
 const STORAGE_KEY = 'kakera-snap-settings'
@@ -55,6 +75,13 @@ export const useSettingsStore = create<SettingsStore>()(
       toolbarStyle: 'text',
       theme: DEFAULT_THEME_CHOICE,
       customThemes: [],
+      hotkeys: DEFAULT_HOTKEYS,
+      saveFolder: null,
+      filenamePattern: DEFAULT_FILENAME_PATTERN,
+      copyAfterCapture: false,
+      saveAfterCapture: false,
+      captureDelay: 0,
+      historyEnabled: true,
       setMonitorSelection: (sel) => set({ monitorSelection: sel }),
       setHideOnCapture: (hide) => set({ hideOnCapture: hide }),
       setFocusAfterCapture: (focus) => set({ focusAfterCapture: focus }),
@@ -73,13 +100,25 @@ export const useSettingsStore = create<SettingsStore>()(
         customThemes: s.customThemes.filter((c) => c.id !== id),
         theme: s.theme === id ? DEFAULT_THEME_CHOICE : s.theme,
       })),
+      setHotkey: (action, accelerator) => set((s) => ({ hotkeys: { ...s.hotkeys, [action]: accelerator } })),
+      setHotkeys: (config) => set({ hotkeys: config }),
+      setSaveFolder: (folder) => set({ saveFolder: folder }),
+      setFilenamePattern: (pattern) => set({ filenamePattern: pattern }),
+      setCopyAfterCapture: (v) => set({ copyAfterCapture: v }),
+      setSaveAfterCapture: (v) => set({ saveAfterCapture: v }),
+      setCaptureDelay: (seconds) => set({ captureDelay: seconds }),
+      setHistoryEnabled: (v) => set({ historyEnabled: v }),
     }),
     {
       name: STORAGE_KEY,
       // Deep-merge the watermark so fields added in later versions get their defaults.
       merge: (persisted, current) => {
         const p = (persisted ?? {}) as Partial<SettingsStore>
-        return { ...current, ...p, watermark: { ...DEFAULT_WATERMARK, ...p.watermark } }
+        return {
+          ...current, ...p,
+          watermark: { ...DEFAULT_WATERMARK, ...p.watermark },
+          hotkeys: { ...DEFAULT_HOTKEYS, ...p.hotkeys },
+        }
       },
     },
   ),

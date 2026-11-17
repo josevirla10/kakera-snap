@@ -1,18 +1,30 @@
+import { useEffect, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { useLanguage } from '../context/LanguageContext'
 import { useSettingsStore, type ToolbarStyle } from '../store/settingsStore'
+import { formatAccelerator } from '../lib/hotkeys'
 
 const ICONS = {
   new: <><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><polyline points="14,3 14,9 20,9"/><path d="M12 12v6M9 15h6"/></>,
+  open: <><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v1"/><path d="M3 7v11a2 2 0 0 0 2 2h13l3-8H7l-3 8"/></>,
+  history: <><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></>,
   capture: <><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 21h8M12 18v3"/></>,
   region: <><path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3"/><rect x="8" y="8" width="8" height="8" rx="1"/></>,
   window: <><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/><path d="M6.5 6.5h.01M9 6.5h.01"/></>,
+  timer: <><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9.5 2h5"/></>,
   save: <><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17,21 17,13 7,13 7,21"/><polyline points="7,3 7,8 15,8"/></>,
   copy: <><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></>,
   paste: <><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/></>,
-  effects: <><path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></>,
-  watermark: <><path d="M12 3c3.5 4.2 6 7.4 6 10.5a6 6 0 0 1-12 0C6 10.4 8.5 7.2 12 3z"/><path d="M9.5 14.5a2.5 2.5 0 0 0 2.5 2.5"/></>,
+  image: <><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></>,
 }
+
+const DELAYS = [0, 3, 5, 10]
+
+const Svg = ({ icon }: { icon: React.ReactNode }) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" width="16" height="16">
+    {icon}
+  </svg>
+)
 
 interface ActionButtonProps {
   style: ToolbarStyle
@@ -23,60 +35,109 @@ interface ActionButtonProps {
   onClick: () => void
   disabled?: boolean
   primary?: boolean
+  /** Small text shown on the button regardless of style (e.g. the timer's "5s"). */
+  badge?: string
 }
 
-function ActionButton({ style, icon, label, hint, onClick, disabled, primary }: ActionButtonProps) {
+function ActionButton({ style, icon, label, hint, onClick, disabled, primary, badge }: ActionButtonProps) {
   return (
     <button
-      className={`btn${primary ? ' btn-primary' : ''}${style === 'icons' ? ' btn-icon-only' : ''}`}
+      className={`btn${primary ? ' btn-primary' : ''}${style === 'icons' && !badge ? ' btn-icon-only' : ''}`}
       onClick={onClick}
       disabled={disabled}
       title={hint}
       aria-label={style === 'icons' ? label : undefined}
     >
-      {style !== 'text' && (
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" width="16" height="16">
-          {icon}
-        </svg>
-      )}
+      {style !== 'text' && <Svg icon={icon} />}
       {style !== 'icons' && <span>{label}</span>}
+      {badge && <span className="btn-badge">{badge}</span>}
     </button>
   )
 }
 
-interface ToolbarProps {
+export interface MenuItem {
+  label: string
+  shortcut?: string
+  onClick: () => void
+  disabled?: boolean
+}
+
+/** Toolbar button that opens a dropdown of related actions. */
+function ToolbarMenu({ style, icon, label, items, disabled }: {
+  style: ToolbarStyle; icon: React.ReactNode; label: string; items: MenuItem[]; disabled?: boolean
+}) {
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!open) return
+    const onDown = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false) }
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
+    window.addEventListener('mousedown', onDown)
+    window.addEventListener('keydown', onKey)
+    return () => { window.removeEventListener('mousedown', onDown); window.removeEventListener('keydown', onKey) }
+  }, [open])
+
+  return (
+    <div className="toolbar-menu" ref={ref}>
+      <button className="btn" onClick={() => setOpen((v) => !v)} disabled={disabled} title={label} aria-haspopup="menu" aria-expanded={open}>
+        {style !== 'text' && <Svg icon={icon} />}
+        {style !== 'icons' && <span>{label}</span>}
+        <span className="btn-caret">▾</span>
+      </button>
+      {open && (
+        <div className="toolbar-menu-list" role="menu">
+          {items.map((it) => (
+            <button
+              key={it.label}
+              role="menuitem"
+              className="toolbar-menu-item"
+              disabled={it.disabled}
+              onClick={() => { setOpen(false); it.onClick() }}
+            >
+              <span>{it.label}</span>
+              {it.shortcut && <kbd>{it.shortcut}</kbd>}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+export interface ToolbarActions {
   onNew: () => void
+  onOpen: () => void
+  onHistory: () => void
   onCapture: () => void
   onCaptureRegion: () => void
   onCaptureWindow: () => void
-  onSave: () => void
+  onQuickSave: () => void
+  onSaveAs: () => void
+  onSaveProject: () => void
   onCopy: () => void
   onPaste: () => void
-  onEffects: () => void
-  onWatermark: () => void
+  /** "Image" menu; entries without a handler are hidden. */
+  imageMenu: (MenuItem | null)[]
+}
+
+interface ToolbarProps {
+  actions: ToolbarActions
   isCapturing: boolean
   isSaving: boolean
   hasScreenshot: boolean
   statusMessage: string | null
 }
 
-export function Toolbar({
-  onNew,
-  onCapture,
-  onCaptureRegion,
-  onCaptureWindow,
-  onSave,
-  onCopy,
-  onPaste,
-  onEffects,
-  onWatermark,
-  isCapturing,
-  isSaving,
-  hasScreenshot,
-  statusMessage,
-}: ToolbarProps) {
-  const { t } = useLanguage()
+export function Toolbar({ actions: a, isCapturing, isSaving, hasScreenshot, statusMessage }: ToolbarProps) {
+  const { t, lang } = useLanguage()
   const style = useSettingsStore((s) => s.toolbarStyle)
+  const hotkeys = useSettingsStore((s) => s.hotkeys)
+  const delay = useSettingsStore((s) => s.captureDelay)
+  const setDelay = useSettingsStore((s) => s.setCaptureDelay)
+
+  const withKey = (label: string, accel: string) => (accel ? `${label} (${formatAccelerator(accel, lang)})` : label)
+  const nextDelay = DELAYS[(DELAYS.indexOf(delay) + 1) % DELAYS.length] ?? 0
 
   return (
     <div className="toolbar">
@@ -84,23 +145,33 @@ export function Toolbar({
         <span className="brand-name">{t.appName}</span>
       </div>
       <div className={`toolbar-actions toolbar-${style}`}>
-        <ActionButton style={style} icon={ICONS.new} label={t.newCanvas} hint={`${t.newCanvas} (Ctrl+N)`} onClick={onNew} />
+        <ActionButton style={style} icon={ICONS.new} label={t.newCanvas} hint={`${t.newCanvas} (Ctrl+N)`} onClick={a.onNew} />
+        <ActionButton style={style} icon={ICONS.open} label={t.openFile} hint={`${t.openFileHint} (Ctrl+O)`} onClick={a.onOpen} />
+        <ActionButton style={style} icon={ICONS.history} label={t.historyButton} hint={t.historyTitle} onClick={a.onHistory} />
+        <span className="toolbar-sep" />
         <ActionButton style={style} icon={ICONS.capture} primary
-          label={isCapturing ? t.capturing : t.captureScreen} hint={`${t.captureScreen} (Print Screen)`}
-          onClick={onCapture} disabled={isCapturing} />
-        <ActionButton style={style} icon={ICONS.region} label={t.captureRegion} hint={`${t.captureRegion} (Ctrl+Print Screen)`}
-          onClick={onCaptureRegion} disabled={isCapturing} />
+          label={isCapturing ? t.capturing : t.captureScreen} hint={withKey(t.captureScreen, hotkeys.fullscreen)}
+          onClick={a.onCapture} disabled={isCapturing} />
+        <ActionButton style={style} icon={ICONS.region} label={t.captureRegion} hint={withKey(t.captureRegion, hotkeys.region)}
+          onClick={a.onCaptureRegion} disabled={isCapturing} />
         <ActionButton style={style} icon={ICONS.window} label={t.captureWindow} hint={t.captureWindow}
-          onClick={onCaptureWindow} disabled={isCapturing} />
+          onClick={a.onCaptureWindow} disabled={isCapturing} />
+        <ActionButton style="icons" icon={ICONS.timer} label={t.captureTimer}
+          hint={`${t.captureTimer}: ${delay ? `${delay} s` : t.captureTimerOff} — ${t.captureTimerHint}`}
+          badge={delay ? `${delay}s` : undefined}
+          onClick={() => setDelay(nextDelay)} />
         <span className="toolbar-sep" />
-        <ActionButton style={style} icon={ICONS.save} label={isSaving ? t.saving : t.savePng} hint={t.savePng}
-          onClick={onSave} disabled={!hasScreenshot || isSaving} />
-        <ActionButton style={style} icon={ICONS.copy} label={t.copy} hint={t.copy} onClick={onCopy} disabled={!hasScreenshot} />
-        <ActionButton style={style} icon={ICONS.paste} label={t.paste} hint={`${t.paste} (Ctrl+V)`} onClick={onPaste} />
+        <ToolbarMenu style={style} icon={ICONS.save} label={isSaving ? t.saving : t.savePng} disabled={!hasScreenshot || isSaving}
+          items={[
+            { label: t.quickSave, shortcut: 'Ctrl+S', onClick: a.onQuickSave },
+            { label: t.saveAs, shortcut: 'Ctrl+Shift+S', onClick: a.onSaveAs },
+            { label: t.saveProject, onClick: a.onSaveProject },
+          ]} />
+        <ActionButton style={style} icon={ICONS.copy} label={t.copy} hint={t.copy} onClick={a.onCopy} disabled={!hasScreenshot} />
+        <ActionButton style={style} icon={ICONS.paste} label={t.paste} hint={`${t.paste} (Ctrl+V)`} onClick={a.onPaste} />
         <span className="toolbar-sep" />
-        <ActionButton style={style} icon={ICONS.effects} label={t.effects} hint={t.effects} onClick={onEffects} disabled={!hasScreenshot} />
-        <ActionButton style={style} icon={ICONS.watermark} label={t.insertWatermark} hint={t.insertWatermarkHint}
-          onClick={onWatermark} disabled={!hasScreenshot} />
+        <ToolbarMenu style={style} icon={ICONS.image} label={t.imageMenu} disabled={!hasScreenshot}
+          items={a.imageMenu.filter((i): i is MenuItem => !!i)} />
       </div>
       {statusMessage && <span className="status-message">{statusMessage}</span>}
       <div className="toolbar-spacer" />

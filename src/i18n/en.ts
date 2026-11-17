@@ -112,6 +112,54 @@ export interface Strings {
   themeColorTextMuted: string
   themeColorAccent: string
   themeColorOnAccent: string
+  savedTo: string
+  hotkeysTakenWarning: string
+  openFailed: string
+  openFileFilter: string
+  openFile: string
+  openFileHint: string
+  historyButton: string
+  historyTitle: string
+  historyEmpty: string
+  historyOpen: string
+  historyDelete: string
+  historyClear: string
+  historyClearConfirm: string
+  historyHint: string
+  captureTimer: string
+  captureTimerOff: string
+  captureTimerHint: string
+  quickSave: string
+  saveAs: string
+  saveProject: string
+  projectFilter: string
+  imageMenu: string
+  emptyStateDrop: string
+  settingsCaptureDelay: string
+  settingsCaptureDelayOff: string
+  settingsAfterCapture: string
+  settingsCopyAfterCapture: string
+  settingsSaveAfterCapture: string
+  settingsHistory: string
+  settingsHistoryHint: string
+  settingsQuickSave: string
+  settingsSaveFolder: string
+  settingsChooseFolder: string
+  settingsOpenFolder: string
+  settingsResetFolder: string
+  settingsFilenamePattern: string
+  settingsFilenameHint: string
+  settingsFilenamePreview: string
+  hotkeyChange: string
+  hotkeyClear: string
+  hotkeyResetAll: string
+  hotkeyRecording: string
+  hotkeyNeedsModifier: string
+  hotkeyStatusOk: string
+  hotkeyStatusTaken: string
+  hotkeyStatusInvalid: string
+  hotkeyStatusOff: string
+  hotkeysHint: string
 
   // Empty state
   emptyStateHint: string
@@ -321,6 +369,54 @@ const en: Strings = {
   themeColorTextMuted: 'Secondary text',
   themeColorAccent: 'Accent',
   themeColorOnAccent: 'Text on accent',
+  savedTo: 'Saved to',
+  hotkeysTakenWarning: 'Hotkeys in use by another app:',
+  openFailed: 'Could not open',
+  openFileFilter: 'Images and projects',
+  openFile: 'Open',
+  openFileHint: 'Open image or project',
+  historyButton: 'Recent',
+  historyTitle: 'Recent captures',
+  historyEmpty: 'No captures in the history yet',
+  historyOpen: 'Open (annotations stay editable)',
+  historyDelete: 'Remove from history',
+  historyClear: 'Clear history',
+  historyClearConfirm: 'Delete the whole capture history?',
+  historyHint: 'The last 60 captures are kept, with their annotations',
+  captureTimer: 'Timer',
+  captureTimerOff: 'off',
+  captureTimerHint: 'click to change (0, 3, 5, 10 s)',
+  quickSave: 'Quick save',
+  saveAs: 'Save as…',
+  saveProject: 'Save project (.ksnap)…',
+  projectFilter: 'Kakera Snap project',
+  imageMenu: 'Image',
+  emptyStateDrop: 'You can also drop images or .ksnap projects onto this window',
+  settingsCaptureDelay: 'Timer before capturing',
+  settingsCaptureDelayOff: 'No delay',
+  settingsAfterCapture: 'After capturing',
+  settingsCopyAfterCapture: 'Copy to the clipboard',
+  settingsSaveAfterCapture: 'Save automatically to the quick-save folder',
+  settingsHistory: 'Keep a history of recent captures',
+  settingsHistoryHint: 'Reopen captures later with their annotations still editable',
+  settingsQuickSave: 'Quick save (Ctrl+S)',
+  settingsSaveFolder: 'Folder',
+  settingsChooseFolder: 'Choose…',
+  settingsOpenFolder: 'Open folder',
+  settingsResetFolder: 'Use the default folder',
+  settingsFilenamePattern: 'File name',
+  settingsFilenameHint: 'Variables: {date} {time} {year} {month} {day} {hour} {minute} {second}',
+  settingsFilenamePreview: 'Example:',
+  hotkeyChange: 'Change',
+  hotkeyClear: 'Remove',
+  hotkeyResetAll: 'Reset hotkeys',
+  hotkeyRecording: 'Press the combination… (Esc cancels)',
+  hotkeyNeedsModifier: 'Add Ctrl, Alt or Win to that key',
+  hotkeyStatusOk: 'Active',
+  hotkeyStatusTaken: 'In use by another app',
+  hotkeyStatusInvalid: 'Invalid combination',
+  hotkeyStatusOff: 'Off',
+  hotkeysHint: 'If a hotkey shows "in use", another app registered it first: free it there or pick another combination.',
 
   emptyStateHint: 'Click',
   emptyStateAction: 'Capture Screen',

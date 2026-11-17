@@ -8,6 +8,8 @@ import {
 import type { Language } from '../../i18n'
 import { WatermarkSettings } from './WatermarkSettings'
 import { AppearanceSettings } from './AppearanceSettings'
+import { HotkeySettings } from './HotkeySettings'
+import { QuickSaveSettings } from './QuickSaveSettings'
 import { useTheme } from '../../hooks/useTheme'
 import './settings.css'
 
@@ -135,6 +137,8 @@ export function Settings() {
     hideOnCapture, setHideOnCapture,
     focusAfterCapture, setFocusAfterCapture,
     exportFormat, setExportFormat, jpegQuality, setJpegQuality,
+    captureDelay, setCaptureDelay, copyAfterCapture, setCopyAfterCapture,
+    saveAfterCapture, setSaveAfterCapture, historyEnabled, setHistoryEnabled,
   } = useSettingsStore()
   const [monitors, setMonitors] = useState<MonitorInfo[]>([])
   const [tab, setTab] = useState<TabId>(readSavedTab)
@@ -168,17 +172,12 @@ export function Settings() {
   const es = lang === 'es'
   const shortcutGroups: { title: string; rows: { desc: string; keys: string[] }[] }[] = [
     {
-      title: t.settingsShortcutsCapture,
-      rows: [
-        { desc: t.captureScreen, keys: ['Print Screen'] },
-        { desc: t.shortcutActiveWindow, keys: ['Alt', 'Print Screen'] },
-        { desc: t.captureRegion, keys: ['Ctrl', 'Print Screen'] },
-      ],
-    },
-    {
       title: t.settingsShortcutsEditor,
       rows: [
         { desc: t.newCanvas, keys: ['Ctrl', 'N'] },
+        { desc: t.openFileHint, keys: ['Ctrl', 'O'] },
+        { desc: t.quickSave, keys: ['Ctrl', 'S'] },
+        { desc: t.saveAs, keys: ['Ctrl', 'Shift', 'S'] },
         { desc: es ? 'Pegar imagen o elemento' : 'Paste image or element', keys: ['Ctrl', 'V'] },
         { desc: es ? 'Copiar elemento seleccionado' : 'Copy selected element', keys: ['Ctrl', 'C'] },
         { desc: es ? 'Borrar elemento seleccionado' : 'Delete selected element', keys: ['Delete'] },
@@ -270,6 +269,36 @@ export function Settings() {
                   </span>
                 </label>
               </div>
+
+              <div className="field">
+                <label className="field-label">{t.settingsCaptureDelay}</label>
+                <div className="wm-segmented">
+                  {[0, 3, 5, 10].map((sec) => (
+                    <button key={sec} className={captureDelay === sec ? 'active' : ''} onClick={() => setCaptureDelay(sec)}>
+                      {sec === 0 ? t.settingsCaptureDelayOff : `${sec} s`}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="field">
+                <label className="field-label">{t.settingsAfterCapture}</label>
+                <label className="radio-option">
+                  <input type="checkbox" checked={copyAfterCapture} onChange={(e) => setCopyAfterCapture(e.target.checked)} />
+                  <span>{t.settingsCopyAfterCapture}</span>
+                </label>
+                <label className="radio-option">
+                  <input type="checkbox" checked={saveAfterCapture} onChange={(e) => setSaveAfterCapture(e.target.checked)} />
+                  <span>{t.settingsSaveAfterCapture}</span>
+                </label>
+                <label className="radio-option">
+                  <input type="checkbox" checked={historyEnabled} onChange={(e) => setHistoryEnabled(e.target.checked)} />
+                  <span>
+                    {t.settingsHistory}
+                    <span className="monitor-meta">{t.settingsHistoryHint}</span>
+                  </span>
+                </label>
+              </div>
             </section>
 
             <section className="settings-section">
@@ -292,6 +321,8 @@ export function Settings() {
         {tab === 'appearance' && <AppearanceSettings />}
 
         {tab === 'export' && (
+          <>
+          <QuickSaveSettings />
           <section className="settings-section">
             <h2 className="section-title">{t.settingsExportSection}</h2>
             <div className="wm-row">
@@ -310,9 +341,12 @@ export function Settings() {
               <span className="wm-hint">{t.settingsJpegQualityHint}</span>
             </div>
           </section>
+          </>
         )}
 
         {tab === 'watermark' && <WatermarkSettings />}
+
+        {tab === 'shortcuts' && <HotkeySettings />}
 
         {tab === 'shortcuts' && shortcutGroups.map((g) => (
           <section key={g.title} className="settings-section">
