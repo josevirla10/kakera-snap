@@ -193,6 +193,8 @@ const es: Strings = {
   beautifyFrameNone: 'Ninguno',
   beautifyFrameLight: 'Claro',
   beautifyFrameDark: 'Oscuro',
+  undo: 'Deshacer',
+  redo: 'Rehacer',
 
   // Empty state
   emptyStateHint: 'Hacé click en',

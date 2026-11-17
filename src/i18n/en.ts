@@ -191,6 +191,8 @@ export interface Strings {
   beautifyFrameNone: string
   beautifyFrameLight: string
   beautifyFrameDark: string
+  undo: string
+  redo: string
 
   // Empty state
   emptyStateHint: string
@@ -479,6 +481,8 @@ const en: Strings = {
   beautifyFrameNone: 'None',
   beautifyFrameLight: 'Light',
   beautifyFrameDark: 'Dark',
+  undo: 'Undo',
+  redo: 'Redo',
 
   emptyStateHint: 'Click',
   emptyStateAction: 'Capture Screen',

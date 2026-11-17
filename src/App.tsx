@@ -293,6 +293,10 @@ function App() {
           onSaveProject: handleSaveProject,
           onCopy: handleCopy,
           onPaste: handlePaste,
+          onUndo: () => { if (activeTab) useEditorStore.getState().undo(activeTab.id) },
+          onRedo: () => { if (activeTab) useEditorStore.getState().redo(activeTab.id) },
+          canUndo: !!activeTab && activeTab.history.length > 0,
+          canRedo: !!activeTab && activeTab.future.length > 0,
           imageMenu: [
             { label: t.effects, onClick: () => setShowFilters(true) },
             { label: t.resizeTitle, onClick: () => setShowResize(true) },

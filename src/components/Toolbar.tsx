@@ -15,6 +15,8 @@ const ICONS = {
   save: <><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17,21 17,13 7,13 7,21"/><polyline points="7,3 7,8 15,8"/></>,
   copy: <><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></>,
   paste: <><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/></>,
+  undo: <><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></>,
+  redo: <><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></>,
   image: <><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></>,
 }
 
@@ -117,6 +119,10 @@ export interface ToolbarActions {
   onSaveProject: () => void
   onCopy: () => void
   onPaste: () => void
+  onUndo: () => void
+  onRedo: () => void
+  canUndo: boolean
+  canRedo: boolean
   /** "Image" menu; entries without a handler are hidden. */
   imageMenu: (MenuItem | null)[]
 }
@@ -160,6 +166,9 @@ export function Toolbar({ actions: a, isCapturing, isSaving, hasScreenshot, stat
           hint={`${t.captureTimer}: ${delay ? `${delay} s` : t.captureTimerOff} — ${t.captureTimerHint}`}
           badge={delay ? `${delay}s` : undefined}
           onClick={() => setDelay(nextDelay)} />
+        <span className="toolbar-sep" />
+        <ActionButton style="icons" icon={ICONS.undo} label={t.undo} hint={`${t.undo} (Ctrl+Z)`} onClick={a.onUndo} disabled={!a.canUndo} />
+        <ActionButton style="icons" icon={ICONS.redo} label={t.redo} hint={`${t.redo} (Ctrl+Y)`} onClick={a.onRedo} disabled={!a.canRedo} />
         <span className="toolbar-sep" />
         <ToolbarMenu style={style} icon={ICONS.save} label={isSaving ? t.saving : t.savePng} disabled={!hasScreenshot || isSaving}
           items={[
