@@ -23,6 +23,8 @@ export interface WatermarkConfig {
   position: WatermarkPosition
   /** Distance from the edges as % of the image's shorter side. */
   margin: number
+  /** Tile mode: gap between copies as % of the stamp's size. */
+  tileSpacing: number
   /** Stamp it on everything that gets saved or copied. */
   autoOnExport: boolean
 }
@@ -40,6 +42,7 @@ export const DEFAULT_WATERMARK: WatermarkConfig = {
   rotation: 0,
   position: 'br',
   margin: 2,
+  tileSpacing: 25,
   autoOnExport: false,
 }
 
@@ -162,7 +165,7 @@ export function drawWatermark(
   const rad = (cfg.rotation * Math.PI) / 180
   const bw = Math.abs(stamp.width * Math.cos(rad)) + Math.abs(stamp.height * Math.sin(rad))
   const bh = Math.abs(stamp.width * Math.sin(rad)) + Math.abs(stamp.height * Math.cos(rad))
-  const gap = Math.max(bw, bh) * 0.25
+  const gap = Math.max(bw, bh) * (cfg.tileSpacing ?? 25) / 100
   const stepX = bw + gap
   const stepY = bh + gap
   // Rows/columns needed on each side of the center, plus one extra so the

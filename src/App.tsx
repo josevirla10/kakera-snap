@@ -79,7 +79,7 @@ function App() {
 
   /** Image as it will be saved/copied: stage render, plus the auto watermark if enabled. */
   const getExportDataUrl = async (): Promise<string | undefined> => {
-    const base = getStageDataUrl()
+    const base = await withoutSelection(getStageDataUrl)
     const { watermark } = useSettingsStore.getState()
     if (!base || !watermark.autoOnExport || !isWatermarkConfigured(watermark)) return base
     try {
@@ -87,6 +87,24 @@ function App() {
     } catch (err) {
       flashStatus(`${t.saveFailed}: ${err}`)
       return undefined
+    }
+  }
+
+  /**
+   * Runs `fn` with nothing selected, so the selection glow and resize/rotate
+   * handles (drawn on the stage itself) don't end up in the exported image.
+   * The selection is restored afterwards.
+   */
+  const withoutSelection = async <T,>(fn: () => T): Promise<T> => {
+    const { selectedId, setSelectedId } = useEditorStore.getState()
+    if (!selectedId) return fn()
+    setSelectedId(null)
+    // Two frames: React commits the deselection, react-konva updates the nodes.
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+    try {
+      return fn()
+    } finally {
+      setSelectedId(selectedId)
     }
   }
 
@@ -98,13 +116,20 @@ function App() {
     // get exactly the native screenshot resolution, whatever the current view.
     const stage = stageRef.current
     const scale = stage.scaleX()
-    return stage.toDataURL({
-      x: stage.x(),
-      y: stage.y(),
-      width: activeTab.screenshot.width * scale,
-      height: activeTab.screenshot.height * scale,
-      pixelRatio: 1 / scale,
-    })
+    // Editor-only overlays (crop mask) are hidden just for the export.
+    const uiOnly = stage.find('.ui-only').filter((n) => n.visible())
+    uiOnly.forEach((n) => n.visible(false))
+    try {
+      return stage.toDataURL({
+        x: stage.x(),
+        y: stage.y(),
+        width: activeTab.screenshot.width * scale,
+        height: activeTab.screenshot.height * scale,
+        pixelRatio: 1 / scale,
+      })
+    } finally {
+      uiOnly.forEach((n) => n.visible(true))
+    }
   }
 
   const handleSave = async () => {

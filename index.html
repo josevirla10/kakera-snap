@@ -5,6 +5,19 @@
     <link rel="icon" type="image/svg+xml" href="/vite.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Kakera Snap</title>
+    <script>
+      // Paint the last-used theme before the app's JS loads (avoids a dark flash
+      // with light themes). Written by applyTheme() in src/lib/themes.ts.
+      try {
+        var c = JSON.parse(localStorage.getItem('kakera-snap-theme-cache') || 'null')
+        if (c) {
+          var r = document.documentElement
+          for (var k in c.vars) r.style.setProperty(k, c.vars[k])
+          r.style.colorScheme = c.scheme
+          r.style.background = c.vars['--bg-base']
+        }
+      } catch (e) {}
+    </script>
   </head>
 
   <body>

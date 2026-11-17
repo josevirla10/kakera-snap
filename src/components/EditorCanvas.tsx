@@ -1597,7 +1597,8 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
             {renderDrawing()}
             {renderHandles()}
             {activeTool === 'crop' && cropRect && (
-              <>
+              // name="ui-only": hidden while exporting (see App.getStageDataUrl).
+              <Group name="ui-only">
                 <Rect x={0} y={0} width={natW} height={cropRect.y} fill="rgba(0,0,0,0.55)" listening={false} />
                 <Rect x={0} y={cropRect.y + cropRect.height} width={natW} height={Math.max(0, natH - cropRect.y - cropRect.height)} fill="rgba(0,0,0,0.55)" listening={false} />
                 <Rect x={0} y={cropRect.y} width={cropRect.x} height={cropRect.height} fill="rgba(0,0,0,0.55)" listening={false} />
@@ -1605,7 +1606,7 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
                 <Rect x={cropRect.x} y={cropRect.y} width={cropRect.width} height={cropRect.height}
                   stroke="#4fc3f7" strokeWidth={1.5 / effectiveScale} dash={[6 / effectiveScale, 4 / effectiveScale]} listening={false}
                 />
-              </>
+              </Group>
             )}
           </Layer>
         </Stage>

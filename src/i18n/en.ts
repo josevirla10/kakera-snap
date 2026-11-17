@@ -73,6 +73,7 @@ export interface Strings {
   wmOpacity: string
   wmRotation: string
   wmMargin: string
+  wmSpacing: string
   wmPosition: string
   wmTile: string
   wmAutoOnExport: string
@@ -281,6 +282,7 @@ const en: Strings = {
   wmOpacity: 'Opacity',
   wmRotation: 'Rotation',
   wmMargin: 'Margin',
+  wmSpacing: 'Spacing',
   wmPosition: 'Position',
   wmTile: 'Tile',
   wmAutoOnExport: 'Apply automatically when saving or copying',

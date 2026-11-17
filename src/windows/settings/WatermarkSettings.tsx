@@ -151,7 +151,10 @@ export function WatermarkSettings() {
             onChange={(v) => update({ opacity: v / 100 })} />
           <Slider label={t.wmRotation} value={wm.rotation} min={-180} max={180} unit="°"
             onChange={(v) => update({ rotation: v })} />
-          {wm.position !== 'tile' && (
+          {wm.position === 'tile' ? (
+            <Slider label={t.wmSpacing} value={wm.tileSpacing} min={0} max={200} unit="%"
+              onChange={(v) => update({ tileSpacing: v })} />
+          ) : (
             <Slider label={t.wmMargin} value={wm.margin} min={0} max={15} unit="%"
               onChange={(v) => update({ margin: v })} />
           )}

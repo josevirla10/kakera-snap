@@ -143,11 +143,25 @@ export function themeVariables(theme: Theme): Record<string, string> {
   }
 }
 
+/** Last applied variables, read by the inline boot script in index.html/settings.html. */
+export const THEME_CACHE_KEY = 'kakera-snap-theme-cache'
+
 export function applyTheme(theme: Theme, root: HTMLElement = document.documentElement) {
-  for (const [k, v] of Object.entries(themeVariables(theme))) root.style.setProperty(k, v)
+  const vars = themeVariables(theme)
+  for (const [k, v] of Object.entries(vars)) root.style.setProperty(k, v)
   // Native controls (scrollbars, <select>, color pickers) follow the scheme too.
   root.style.colorScheme = theme.scheme
   root.dataset.theme = theme.id
+  // Cache for the next launch so the very first paint already has the right colors.
+  try {
+    localStorage.setItem(THEME_CACHE_KEY, JSON.stringify({ vars, scheme: theme.scheme }))
+  } catch { /* storage unavailable: the boot paint just uses the default dark colors */ }
+}
+
+/** Applies the persisted theme synchronously, before React's first render. */
+export function applyThemeNow(choice: ThemeChoice, custom: Theme[]) {
+  const systemDark = window.matchMedia('(prefers-color-scheme: dark)').matches
+  applyTheme(resolveTheme(choice, custom, systemDark))
 }
 
 export function resolveTheme(choice: ThemeChoice, custom: Theme[], systemDark: boolean): Theme {

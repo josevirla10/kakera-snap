@@ -75,6 +75,7 @@ const es: Strings = {
   wmOpacity: 'Opacidad',
   wmRotation: 'Rotación',
   wmMargin: 'Margen',
+  wmSpacing: 'Espaciado',
   wmPosition: 'Posición',
   wmTile: 'Mosaico',
   wmAutoOnExport: 'Aplicar automáticamente al guardar o copiar',
