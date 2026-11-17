@@ -54,6 +54,76 @@ function Keys({ keys }: { keys: string[] }) {
   )
 }
 
+/**
+ * A monitor drawn at the display's real aspect ratio (wide, ultrawide, portrait…),
+ * fitted into a fixed box so cards line up.
+ */
+function MonitorIcon({ aspect, label, star }: { aspect: number; label?: string; star?: boolean }) {
+  const boxW = 72, boxH = 46
+  const a = Math.min(3.6, Math.max(0.5, aspect || 16 / 9))
+  const w = a >= boxW / boxH ? boxW : boxH * a
+  const h = w / a
+  const x = (80 - w) / 2, y = 4 + (boxH - h)
+  return (
+    <svg viewBox="0 0 80 64" className="monitor-icon" aria-hidden>
+      <rect x={x} y={y} width={w} height={h} rx="3" className="monitor-frame" />
+      <rect x={x + 3} y={y + 3} width={w - 6} height={h - 6} rx="1.5" className="monitor-screen" />
+      <path d={`M36 ${y + h} L34 58 L46 58 L44 ${y + h} Z`} className="monitor-frame" />
+      <rect x="27" y="57" width="26" height="3" rx="1.5" className="monitor-frame" />
+      {label && (
+        <text x="40" y={y + h / 2} textAnchor="middle" dominantBaseline="central" className="monitor-label">{label}</text>
+      )}
+      {star && (
+        <path
+          transform={`translate(40 ${y + h / 2}) scale(0.9)`}
+          d="M0,-11 L3.2,-3.5 L11,-3.4 L4.8,1.6 L7,9.4 L0,4.8 L-7,9.4 L-4.8,1.6 L-11,-3.4 L-3.2,-3.5 Z"
+          className="monitor-star"
+        />
+      )}
+    </svg>
+  )
+}
+
+function DualMonitorIcon() {
+  return (
+    <svg viewBox="0 0 80 64" className="monitor-icon" aria-hidden>
+      {[{ x: 4, n: '1' }, { x: 42, n: '2' }].map(({ x, n }) => (
+        <g key={n}>
+          <rect x={x} y="16" width="34" height="23" rx="2.5" className="monitor-frame" />
+          <rect x={x + 2.5} y="18.5" width="29" height="18" rx="1" className="monitor-screen" />
+          <text x={x + 17} y="27.5" textAnchor="middle" dominantBaseline="central" className="monitor-label monitor-label-sm">{n}</text>
+          <rect x={x + 15} y="39" width="4" height="9" className="monitor-frame" />
+          <rect x={x + 9} y="47" width="16" height="2.5" rx="1.2" className="monitor-frame" />
+        </g>
+      ))}
+    </svg>
+  )
+}
+
+function MonitorCard({ selected, onSelect, title, subtitle, badge, icon }: {
+  selected: boolean
+  onSelect: () => void
+  title: string
+  subtitle?: string
+  badge?: string
+  icon: React.ReactNode
+}) {
+  return (
+    <button
+      role="radio"
+      aria-checked={selected}
+      className={`monitor-card${selected ? ' selected' : ''}`}
+      onClick={onSelect}
+      title={subtitle ? `${title} — ${subtitle}` : title}
+    >
+      {icon}
+      <span className="monitor-card-title">{title}</span>
+      {subtitle && <span className="monitor-card-sub">{subtitle}</span>}
+      {badge && <span className="monitor-card-badge">{badge}</span>}
+    </button>
+  )
+}
+
 export function Settings() {
   const { t, lang, setLang, availableLanguages } = useLanguage()
   const {
@@ -150,31 +220,32 @@ export function Settings() {
 
               <div className="field">
                 <label className="field-label">{t.settingsMonitorLabel}</label>
-                <div className="radio-group">
-                  <label className="radio-option">
-                    <input type="radio" name="monitor" checked={monitorSelection.type === 'primary'} onChange={() => setMonitorType('primary')} />
-                    <span>{t.settingsMonitorPrimary}</span>
-                  </label>
-                  <label className="radio-option">
-                    <input type="radio" name="monitor" checked={monitorSelection.type === 'all'} onChange={() => setMonitorType('all')} />
-                    <span>{t.settingsMonitorAll}</span>
-                  </label>
+                <div className="monitor-grid" role="radiogroup">
+                  <MonitorCard
+                    selected={monitorSelection.type === 'primary'}
+                    onSelect={() => setMonitorType('primary')}
+                    title={t.settingsMonitorPrimary}
+                    icon={<MonitorIcon aspect={16 / 9} star />}
+                  />
+                  {monitors.length > 1 && (
+                    <MonitorCard
+                      selected={monitorSelection.type === 'all'}
+                      onSelect={() => setMonitorType('all')}
+                      title={t.settingsMonitorAllShort}
+                      subtitle={t.settingsMonitorAllHint}
+                      icon={<DualMonitorIcon />}
+                    />
+                  )}
                   {monitors.map((m) => (
-                    <label key={m.index} className="radio-option">
-                      <input
-                        type="radio" name="monitor"
-                        checked={monitorSelection.type === 'index' && monitorSelection.index === m.index}
-                        onChange={() => setMonitorType('index', m.index)}
-                      />
-                      <span>
-                        {m.name || `Monitor ${m.index + 1}`}
-                        <span className="monitor-meta">
-                          {m.width}×{m.height}
-                          {m.scale !== 1 && ` · ${m.scale}×`}
-                          {m.is_primary && <span className="badge-primary"> {t.settingsMonitorPrimaryBadge}</span>}
-                        </span>
-                      </span>
-                    </label>
+                    <MonitorCard
+                      key={m.index}
+                      selected={monitorSelection.type === 'index' && monitorSelection.index === m.index}
+                      onSelect={() => setMonitorType('index', m.index)}
+                      title={m.name || `Monitor ${m.index + 1}`}
+                      subtitle={`${m.width}×${m.height}${m.scale !== 1 ? ` · ${Math.round(m.scale * 100)}%` : ''}`}
+                      badge={m.is_primary ? t.settingsMonitorPrimaryBadge : undefined}
+                      icon={<MonitorIcon aspect={m.width / m.height} label={String(m.index + 1)} />}
+                    />
                   ))}
                 </div>
               </div>

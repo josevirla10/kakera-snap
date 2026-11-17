@@ -5,7 +5,7 @@ export interface ScreenshotData {
   capturedAt: Date
 }
 
-export type ToolType = 'move' | 'select' | 'crop' | 'arrow' | 'rect' | 'shape' | 'highlight' | 'draw' | 'text' | 'textbox' | 'number' | 'blur' | 'zoom'
+export type ToolType = 'move' | 'select' | 'crop' | 'arrow' | 'rect' | 'shape' | 'highlight' | 'draw' | 'text' | 'textbox' | 'number' | 'stamp' | 'blur' | 'zoom'
 
 export type ShapeKind =
   | 'roundedRect'
@@ -145,7 +145,20 @@ export interface HighlightAnnotation {
   height: number
 }
 
-export type Annotation = ArrowAnnotation | RectAnnotation | TextAnnotation | NumberAnnotation | BlurAnnotation | TextBoxAnnotation | DrawAnnotation | ImageAnnotation | ShapeAnnotation | HighlightAnnotation
+/** A vector stamp from src/lib/stamps.ts, drawn into its box (24×24 design grid). */
+export interface StampAnnotation {
+  id: string
+  type: 'stamp'
+  stampId: string
+  color: string
+  rotation?: number
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+export type Annotation = ArrowAnnotation | RectAnnotation | TextAnnotation | NumberAnnotation | BlurAnnotation | TextBoxAnnotation | DrawAnnotation | ImageAnnotation | ShapeAnnotation | HighlightAnnotation | StampAnnotation
 
 export interface WindowInfo {
   id: number

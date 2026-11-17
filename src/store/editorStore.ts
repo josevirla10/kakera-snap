@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { DEFAULT_STAMP_ID } from '../lib/stamps'
 import type { ScreenshotData, Annotation, ToolType, ShapeKind } from '../types'
 
 const MAX_HISTORY = 50
@@ -67,6 +68,8 @@ interface EditorStore {
   textOutlineColor: string
   /** Fill for new rect/shape/textbox; null = no fill. */
   fillColor: string | null
+  /** Stamp placed by the Stamp tool (id from src/lib/stamps.ts). */
+  stampId: string
 
   addTab: (screenshot: ScreenshotData, captureType: Tab['captureType']) => string
   closeTab: (id: string) => void
@@ -88,6 +91,7 @@ interface EditorStore {
   setTextOutlineWidth: (w: number) => void
   setTextOutlineColor: (c: string) => void
   setFillColor: (c: string | null) => void
+  setStampId: (id: string) => void
 
   addAnnotation: (tabId: string, annotation: Annotation) => void
   updateAnnotation: (tabId: string, annotation: Annotation) => void
@@ -120,6 +124,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   textOutlineWidth: 0,
   textOutlineColor: '#000000',
   fillColor: null,
+  stampId: DEFAULT_STAMP_ID,
 
   addTab: (screenshot, captureType) => {
     const id = crypto.randomUUID()
@@ -171,6 +176,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   setTextOutlineWidth: (w) => set({ textOutlineWidth: w }),
   setTextOutlineColor: (c) => set({ textOutlineColor: c }),
   setFillColor: (c) => set({ fillColor: c }),
+  setStampId: (id) => set({ stampId: id }),
 
   addAnnotation: (tabId, annotation) => {
     set((state) => ({

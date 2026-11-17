@@ -491,3 +491,92 @@ kbd {
   accent-color: var(--accent);
   cursor: pointer;
 }
+
+/* ── Monitor picker cards ────────────────────────────── */
+
+.monitor-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  gap: 10px;
+}
+
+.monitor-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 12px 8px 10px;
+  border-radius: 10px;
+  border: 1.5px solid var(--border);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font: inherit;
+  cursor: pointer;
+  transition: border-color 0.12s, background 0.12s, box-shadow 0.12s;
+}
+
+.monitor-card:hover {
+  border-color: #3e3e46;
+  background: var(--bg-elevated);
+}
+
+.monitor-card.selected {
+  border-color: var(--accent);
+  background: rgba(124, 92, 252, 0.12);
+  box-shadow: 0 0 0 3px rgba(124, 92, 252, 0.18);
+}
+
+.monitor-icon {
+  width: 80px;
+  height: 64px;
+  margin-bottom: 4px;
+}
+
+.monitor-frame { fill: #3a3a42; }
+.monitor-screen { fill: #1c1c21; transition: fill 0.12s; }
+.monitor-card:hover .monitor-screen { fill: #24242b; }
+.monitor-card.selected .monitor-frame { fill: #5a4bb0; }
+.monitor-card.selected .monitor-screen { fill: var(--accent); }
+
+.monitor-label {
+  fill: var(--text-muted);
+  font-size: 18px;
+  font-weight: 700;
+  font-family: system-ui, sans-serif;
+}
+
+.monitor-label-sm { font-size: 11px; }
+.monitor-star { fill: var(--text-muted); }
+
+.monitor-card.selected .monitor-label,
+.monitor-card.selected .monitor-star {
+  fill: #fff;
+}
+
+.monitor-card-title {
+  max-width: 100%;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.monitor-card-sub {
+  font-size: 11px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.monitor-card-badge {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(124, 92, 252, 0.22);
+  color: var(--accent-hover);
+  font-size: 10px;
+  font-weight: 600;
+}

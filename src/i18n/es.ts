@@ -93,6 +93,8 @@ const es: Strings = {
   toolbarStyleText: 'Texto',
   toolbarStyleIcons: 'Íconos',
   toolbarStyleBoth: 'Ícono + texto',
+  settingsMonitorAllShort: 'Todos los monitores',
+  settingsMonitorAllHint: 'Una pestaña por monitor',
 
   // Empty state
   emptyStateHint: 'Hacé click en',
@@ -127,6 +129,13 @@ const es: Strings = {
   toolRect: 'Rectángulo',
   toolShape: 'Formas',
   toolHighlight: 'Resaltar',
+  toolStamp: 'Sellos',
+  stampsNumbers: 'Números',
+  stampsCursors: 'Cursores',
+  stampsArrows: 'Flechas',
+  stampsMarkers: 'Marcadores',
+  stampsIcons: 'Íconos',
+  stampsHint: 'Click en la imagen para estampar · el color sale de la paleta',
   toolDraw: 'Dibujar',
   toolText: 'Texto',
   toolTextbox: 'Cuadro de texto',

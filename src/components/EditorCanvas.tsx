@@ -2,14 +2,15 @@ import { useEffect, useRef, useState, useCallback, type RefObject } from 'react'
 import {
   Stage, Layer, Image as KonvaImage,
   Arrow, Rect, Text, Group, Circle, Line,
-  Ellipse, RegularPolygon, Star, Shape,
+  Ellipse, RegularPolygon, Star, Shape, Path,
 } from 'react-konva'
 import type Konva from 'konva'
 import type { KonvaEventObject } from 'konva/lib/Node'
 import { invoke } from '@tauri-apps/api/core'
 import { useEditorStore } from '../store/editorStore'
 import { useLanguage } from '../context/LanguageContext'
-import type { Annotation, ArrowAnnotation, BlurAnnotation, DrawAnnotation, HighlightAnnotation, ImageAnnotation, NumberAnnotation, RectAnnotation, ShapeAnnotation, TextAnnotation, TextBoxAnnotation } from '../types'
+import type { Annotation, ArrowAnnotation, BlurAnnotation, DrawAnnotation, HighlightAnnotation, ImageAnnotation, NumberAnnotation, RectAnnotation, ShapeAnnotation, StampAnnotation, TextAnnotation, TextBoxAnnotation } from '../types'
+import { STAMPS_BY_ID, resolvePaint } from '../lib/stamps'
 
 interface EditorCanvasProps {
   tabId: string
@@ -80,11 +81,11 @@ function boundsIntersect(b: { x: number; y: number; width: number; height: numbe
   return b.x < w && b.x + b.width > 0 && b.y < h && b.y + b.height > 0
 }
 
-type Rotatable = RectAnnotation | TextBoxAnnotation | BlurAnnotation | ImageAnnotation | ShapeAnnotation | HighlightAnnotation
+type Rotatable = RectAnnotation | TextBoxAnnotation | BlurAnnotation | ImageAnnotation | ShapeAnnotation | HighlightAnnotation | StampAnnotation
 
 function hasRotation(ann: Annotation): ann is Rotatable {
   return ann.type === 'rect' || ann.type === 'textbox' || ann.type === 'blur'
-    || ann.type === 'image' || ann.type === 'shape' || ann.type === 'highlight'
+    || ann.type === 'image' || ann.type === 'shape' || ann.type === 'highlight' || ann.type === 'stamp'
 }
 
 /** Rotates a point (relative to a pivot) by `deg` degrees (clockwise, Konva convention). */
@@ -117,6 +118,18 @@ function computeResize(originAnn: Annotation, handle: string, dx: number, dy: nu
     if (handle === 'p1') return { ...originAnn, x1: originAnn.x1 + dx, y1: originAnn.y1 + dy }
     if (handle === 'p2') return { ...originAnn, x2: originAnn.x2 + dx, y2: originAnn.y2 + dy }
     return originAnn
+  }
+  if (originAnn.type === 'stamp') {
+    // Stamps keep their proportions: scale by the larger drag component and
+    // keep the corner opposite the dragged handle fixed.
+    const o = originAnn
+    const sx = handle.includes('w') ? -dx : dx
+    const sy = handle.includes('n') ? -dy : dy
+    const scale = Math.max(10 / Math.min(o.width, o.height), 1 + Math.max(sx / o.width, sy / o.height))
+    const width = o.width * scale, height = o.height * scale
+    const x = handle.includes('w') ? o.x + o.width - width : o.x
+    const y = handle.includes('n') ? o.y + o.height - height : o.y
+    return { ...o, x, y, width, height }
   }
   if (originAnn.type === 'rect' || originAnn.type === 'blur' || originAnn.type === 'textbox' || originAnn.type === 'image' || originAnn.type === 'shape' || originAnn.type === 'highlight') {
     const o = originAnn as RectAnnotation | BlurAnnotation | TextBoxAnnotation | ImageAnnotation | ShapeAnnotation | HighlightAnnotation
@@ -265,6 +278,7 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
     textOutlineWidth,
     textOutlineColor,
     fillColor,
+    stampId,
     addAnnotation,
     deleteAnnotation,
     nextNumberValue,
@@ -678,6 +692,15 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
       addAnnotation(tabId, { id: crypto.randomUUID(), type: 'number', color: activeColor, x: pos.x, y: pos.y, value: nextNumberValue(tabId) })
       return
     }
+    if (activeTool === 'stamp') {
+      // Size relative to the image so stamps read the same on small and 4K captures.
+      const size = Math.round(Math.max(28, Math.min(natW, natH) * 0.06))
+      addAnnotation(tabId, {
+        id: crypto.randomUUID(), type: 'stamp', stampId, color: activeColor,
+        x: pos.x - size / 2, y: pos.y - size / 2, width: size, height: size,
+      })
+      return
+    }
     if (activeTool === 'draw') {
       setFreehand([pos.x, pos.y])
       return
@@ -970,7 +993,7 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
   const cursorMap: Record<string, string> = {
     move: 'grab', select: 'default', crop: 'crosshair', arrow: 'crosshair', rect: 'crosshair', draw: 'crosshair',
     shape: 'crosshair', highlight: 'crosshair',
-    text: 'text', textbox: 'crosshair', number: 'crosshair', blur: 'crosshair', zoom: 'zoom-in',
+    text: 'text', textbox: 'crosshair', number: 'crosshair', stamp: 'copy', blur: 'crosshair', zoom: 'zoom-in',
   }
   const cursor = (isPanning || isDraggingAnn) ? 'grabbing' : (cursorMap[activeTool] ?? 'default')
 
@@ -1296,6 +1319,44 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
     )
   }
 
+  const renderStamp = (ann: StampAnnotation) => {
+    const def = STAMPS_BY_ID[ann.stampId]
+    if (!def) return null
+    const a = liveAnn(ann) as StampAnnotation
+    const { dx, dy } = pd(ann.id)
+    const glow = selGlow(ann.id)
+    return (
+      <Group
+        key={ann.id} id={ann.id}
+        x={a.x + dx + a.width / 2} y={a.y + dy + a.height / 2}
+        offsetX={a.width / 2} offsetY={a.height / 2}
+        rotation={a.rotation ?? 0}
+        onClick={() => { if (activeTool === 'select') setSelectedId(ann.id) }}
+        onMouseDown={(e) => { if (activeTool === 'select') startAnnDrag(e, ann) }}
+      >
+        {/* Design grid is 24×24; scale it into the stamp's box. */}
+        <Group scaleX={a.width / 24} scaleY={a.height / 24}>
+          {/* Makes the whole box clickable, not just the painted strokes. */}
+          <Rect width={24} height={24} fill={NO_FILL} />
+          <Group x={12} y={12} offsetX={12} offsetY={12} rotation={def.rotate ?? 0} scaleX={def.flipX ? -1 : 1}>
+            {def.layers.map((l, i) => (
+              <Path
+                key={i}
+                data={l.d}
+                fill={resolvePaint(l.fill, ann.color)}
+                stroke={resolvePaint(l.stroke, ann.color)}
+                strokeWidth={l.strokeWidth}
+                lineCap="round" lineJoin="round"
+                listening={false}
+                {...glow}
+              />
+            ))}
+          </Group>
+        </Group>
+      </Group>
+    )
+  }
+
   const renderHighlight = (ann: HighlightAnnotation) => {
     const a = liveAnn(ann) as HighlightAnnotation
     const { dx, dy } = pd(ann.id)
@@ -1326,6 +1387,7 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
       case 'text': return renderText(ann)
       case 'textbox': return renderTextBox(ann)
       case 'number': return renderNumber(ann)
+      case 'stamp': return renderStamp(ann)
       case 'blur': return renderRaster(ann)
       case 'image': return renderRaster(ann)
     }

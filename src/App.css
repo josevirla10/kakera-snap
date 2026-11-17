@@ -1180,3 +1180,73 @@ body {
   height: 30px;
   padding: 0;
 }
+
+/* ── Stamp picker flyout ─────────────────────────────── */
+.stamp-picker {
+  position: fixed;
+  z-index: 20;
+  overflow-y: auto;
+  padding: 8px 10px 10px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+
+.stamp-picker-hint {
+  font-size: 11px;
+  color: var(--text-muted);
+  padding: 0 2px 4px;
+}
+
+.stamp-picker-group {
+  padding: 8px 2px 4px;
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+}
+
+.stamp-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 3px;
+}
+
+.stamp-picker-item {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 1;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  /* Mid-tone tile so both white and dark stamps stay visible. */
+  background: var(--bg-elevated);
+  cursor: pointer;
+  transition: background 0.1s, border-color 0.1s, transform 0.1s;
+}
+
+.stamp-picker-item:hover {
+  background: #33333a;
+  transform: scale(1.08);
+}
+
+.stamp-picker-item.active {
+  border-color: var(--accent);
+  background: rgba(124, 92, 252, 0.22);
+}
+
+.stamp-number {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  font-family: system-ui, sans-serif;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+}

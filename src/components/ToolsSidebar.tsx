@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useEditorStore } from '../store/editorStore'
 import { useLanguage } from '../context/LanguageContext'
 import { FontPicker } from './FontPicker'
+import { StampPicker } from './StampPicker'
 import type { ToolType, Annotation, ShapeKind } from '../types'
 
 const SHAPE_LABELS: Record<ShapeKind, { en: string; es: string }> = {
@@ -340,6 +341,18 @@ export function ToolsSidebar() {
             <text x="12" y="17" textAnchor="middle" fontSize="12" fontWeight="bold" fontFamily="system-ui" fill="#0e0e0f">1</text>
           </svg>
         </ToolButton>
+
+        <StampPicker
+          renderTrigger={({ onClick, active }) => (
+            <ToolButton tool="stamp" active={active} onClick={onClick} title={t.toolStamp}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M9.5 13V9.8A3.5 3.5 0 1 1 14.5 9.8V13"/>
+                <path d="M4 13h16v3.5H4z"/>
+                <path d="M6 20h12"/>
+              </svg>
+            </ToolButton>
+          )}
+        />
 
         <ToolButton tool="blur" active={activeTool === 'blur'} onClick={() => setActiveTool('blur')} title={`${t.toolBlur} (B)`}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75">

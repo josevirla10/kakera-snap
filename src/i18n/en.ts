@@ -91,6 +91,8 @@ export interface Strings {
   toolbarStyleText: string
   toolbarStyleIcons: string
   toolbarStyleBoth: string
+  settingsMonitorAllShort: string
+  settingsMonitorAllHint: string
 
   // Empty state
   emptyStateHint: string
@@ -126,6 +128,13 @@ export interface Strings {
   toolRect: string
   toolShape: string
   toolHighlight: string
+  toolStamp: string
+  stampsNumbers: string
+  stampsCursors: string
+  stampsArrows: string
+  stampsMarkers: string
+  stampsIcons: string
+  stampsHint: string
   toolDraw: string
   toolText: string
   toolTextbox: string
@@ -272,6 +281,8 @@ const en: Strings = {
   toolbarStyleText: 'Text',
   toolbarStyleIcons: 'Icons',
   toolbarStyleBoth: 'Icon + text',
+  settingsMonitorAllShort: 'All monitors',
+  settingsMonitorAllHint: 'One tab each',
 
   emptyStateHint: 'Click',
   emptyStateAction: 'Capture Screen',
@@ -303,6 +314,13 @@ const en: Strings = {
   toolRect: 'Rectangle',
   toolShape: 'Shapes',
   toolHighlight: 'Highlight',
+  toolStamp: 'Stamps',
+  stampsNumbers: 'Number badges',
+  stampsCursors: 'Cursors',
+  stampsArrows: 'Arrows',
+  stampsMarkers: 'Markers',
+  stampsIcons: 'Icons',
+  stampsHint: 'Click on the image to stamp · color comes from the palette',
   toolDraw: 'Draw',
   toolText: 'Text',
   toolTextbox: 'Text Box',
