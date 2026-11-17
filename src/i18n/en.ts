@@ -193,6 +193,28 @@ export interface Strings {
   beautifyFrameDark: string
   undo: string
   redo: string
+  close: string
+  ocrMenu: string
+  ocrSelection: string
+  ocrTitle: string
+  ocrLanguage: string
+  ocrLanguageAuto: string
+  ocrLanguageHint: string
+  ocrRunning: string
+  ocrNoText: string
+  ocrCopied: string
+  notifyCaptured: string
+  notifyCapturedBody: string
+  notifyCapturedCopied: string
+  notifySaved: string
+  settingsIncludeCursor: string
+  settingsNotify: string
+  settingsNotifyHint: string
+  settingsSystemSection: string
+  settingsAutostart: string
+  settingsAutostartHint: string
+  captureScroll: string
+  captureScrollHint: string
 
   // Empty state
   emptyStateHint: string
@@ -483,6 +505,28 @@ const en: Strings = {
   beautifyFrameDark: 'Dark',
   undo: 'Undo',
   redo: 'Redo',
+  close: 'Close',
+  ocrMenu: 'Copy text (OCR)…',
+  ocrSelection: 'Copy text from the selection (OCR)',
+  ocrTitle: 'Text in the image (OCR)',
+  ocrLanguage: 'Language',
+  ocrLanguageAuto: 'Automatic (Windows languages)',
+  ocrLanguageHint: 'More languages: Windows Settings > Time & language > Language',
+  ocrRunning: 'Reading text…',
+  ocrNoText: 'No text was found',
+  ocrCopied: 'Copied to the clipboard',
+  notifyCaptured: 'Capture ready',
+  notifyCapturedBody: 'Open Kakera Snap to edit it',
+  notifyCapturedCopied: 'Copied to the clipboard',
+  notifySaved: 'Capture saved',
+  settingsIncludeCursor: 'Include the mouse pointer in captures',
+  settingsNotify: 'Show a notification',
+  settingsNotifyHint: 'When the app stays in the background or saves automatically',
+  settingsSystemSection: 'System',
+  settingsAutostart: 'Start with Windows',
+  settingsAutostartHint: 'Starts minimized in the tray, ready for the capture hotkeys',
+  captureScroll: 'Scrolling',
+  captureScrollHint: 'Scrolling capture: select an area that scrolls (a web page, a document) and it gets captured end to end',
 
   emptyStateHint: 'Click',
   emptyStateAction: 'Capture Screen',

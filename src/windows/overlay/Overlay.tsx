@@ -13,6 +13,12 @@ export function Overlay() {
   const isDragging = useRef(false)
   const startRef = useRef<{ x: number; y: number } | null>(null)
   const [ready, setReady] = useState(false)
+  // "scroll": the user picks the area to scroll-capture; we return its rectangle.
+  const [mode, setMode] = useState<'capture' | 'scroll'>('capture')
+  useEffect(() => {
+    invoke<string>('get_overlay_mode').then((m) => setMode(m === 'scroll' ? 'scroll' : 'capture')).catch(() => {})
+  }, [])
+  const lang = (() => { try { return localStorage.getItem('kakera-snap-lang') === 'en' ? 'en' : 'es' } catch { return 'es' } })()
 
   // ── Drawing ────────────────────────────────────────────────────────────────
 
@@ -160,6 +166,11 @@ export function Overlay() {
     const cropW = Math.round(sel.w * scaleX)
     const cropH = Math.round(sel.h * scaleY)
 
+    if (mode === 'scroll') {
+      await invoke('finish_region_select', { rect: { x: cropX, y: cropY, w: cropW, h: cropH } })
+      return
+    }
+
     const offscreen = document.createElement('canvas')
     offscreen.width = cropW
     offscreen.height = cropH
@@ -171,6 +182,18 @@ export function Overlay() {
   }
 
   return (
+    <>
+    {mode === 'scroll' && (
+      <div style={{
+        position: 'fixed', top: 16, left: '50%', transform: 'translateX(-50%)', zIndex: 2,
+        padding: '8px 14px', borderRadius: 8, background: 'rgba(20,20,26,0.9)', color: '#fff',
+        font: '500 13px system-ui, sans-serif', pointerEvents: 'none', boxShadow: '0 6px 20px rgba(0,0,0,0.4)',
+      }}>
+        {lang === 'en'
+          ? 'Select the area that scrolls (e.g. a web page). Esc cancels.'
+          : 'Seleccioná el área que se desplaza (por ejemplo, una página web). Esc cancela.'}
+      </div>
+    )}
     <canvas
       ref={canvasRef}
       style={{
@@ -187,5 +210,6 @@ export function Overlay() {
       onMouseMove={onMouseMove}
       onMouseUp={onMouseUp}
     />
+    </>
   )
 }

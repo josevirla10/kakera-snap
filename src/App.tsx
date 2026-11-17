@@ -11,6 +11,7 @@ import { FiltersModal } from './components/FiltersModal'
 import { HistoryModal } from './components/HistoryModal'
 import { ResizeModal } from './components/ResizeModal'
 import { BeautifyModal } from './components/BeautifyModal'
+import { OcrModal } from './components/OcrModal'
 import { open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialog'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { registerHotkeys, formatAccelerator } from './lib/hotkeys'
@@ -30,7 +31,7 @@ import './App.css'
 
 function App() {
   const { t, lang } = useLanguage()
-  const { captureFullscreen, captureRegion, saveToFile, quickSave, copyToClipboard } = useCapture(t)
+  const { captureFullscreen, captureRegion, captureScroll, saveToFile, quickSave, copyToClipboard } = useCapture(t)
   useTheme()
   useHistorySync()
   const { tabs, activeTabId, isCapturing, isSaving, statusMessage, addTab, setStatus } = useEditorStore()
@@ -42,6 +43,14 @@ function App() {
   const [showHistory, setShowHistory] = useState(false)
   const [showResize, setShowResize] = useState(false)
   const [showBeautify, setShowBeautify] = useState(false)
+  const [ocrImage, setOcrImage] = useState<string | null>(null)
+
+  // OCR requests from the editor (crop selection) carry the region as a data URL.
+  useEffect(() => {
+    const onOcr = (e: Event) => setOcrImage((e as CustomEvent<string>).detail)
+    window.addEventListener('kakera-ocr', onOcr)
+    return () => window.removeEventListener('kakera-ocr', onOcr)
+  }, [])
 
   const flashStatus = (msg: string, ms = 2000) => {
     setStatus(msg)
@@ -288,6 +297,7 @@ function App() {
           onCapture: captureFullscreen,
           onCaptureRegion: captureRegion,
           onCaptureWindow: () => setShowWindowPicker(true),
+          onCaptureScroll: captureScroll,
           onQuickSave: handleQuickSave,
           onSaveAs: handleSaveAs,
           onSaveProject: handleSaveProject,
@@ -302,6 +312,7 @@ function App() {
             { label: t.resizeTitle, onClick: () => setShowResize(true) },
             { label: t.beautifyTitle, onClick: () => setShowBeautify(true) },
             { label: t.insertWatermark, onClick: handleInsertWatermark },
+            { label: t.ocrMenu, onClick: () => activeTab && setOcrImage(activeTab.screenshot.dataUrl) },
           ],
         }}
         isCapturing={isCapturing}
@@ -348,6 +359,8 @@ function App() {
       )}
 
       {showHistory && <HistoryModal onClose={() => setShowHistory(false)} />}
+
+      {ocrImage && <OcrModal dataUrl={ocrImage} onClose={() => setOcrImage(null)} />}
 
       {showResize && activeTab && <ResizeModal tabId={activeTab.id} onClose={() => setShowResize(false)} />}
 

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useSettingsStore } from '../store/settingsStore'
 import { invoke } from '@tauri-apps/api/core'
 import { useLanguage } from '../context/LanguageContext'
 import { useEditorStore } from '../store/editorStore'
@@ -42,7 +43,7 @@ export function WindowPickerModal({ onClose }: WindowPickerModalProps) {
     if (capturing) return
     setCapturing(true)
     try {
-      const dataUrl = await invoke<string>('capture_window_by_id', { id: win.id })
+      const dataUrl = await invoke<string>('capture_window_by_id', { id: win.id, cursor: useSettingsStore.getState().includeCursor })
       const img = await new Promise<HTMLImageElement>((resolve) => {
         const i = new window.Image()
         i.onload = () => resolve(i)

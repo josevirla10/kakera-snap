@@ -6,6 +6,7 @@ import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
 import { useEditorStore } from '../store/editorStore'
 import { useSettingsStore, EXPORT_FORMATS, type ExportFormat } from '../store/settingsStore'
 import { buildFileName } from '../lib/filename'
+import { notify } from '../lib/notify'
 import type { Strings } from '../i18n'
 
 type CaptureType = 'fullscreen' | 'region' | 'window'
@@ -33,12 +34,12 @@ async function addTabFromUrl(dataUrl: string, captureType: CaptureType = 'fullsc
 
 /** Captures the monitor(s) chosen in Settings and returns one data URL per tab. */
 async function captureMonitors(): Promise<string[]> {
-  const { monitorSelection } = useSettingsStore.getState()
-  if (monitorSelection.type === 'all') return invoke<string[]>('capture_all_monitors')
+  const { monitorSelection, includeCursor: cursor } = useSettingsStore.getState()
+  if (monitorSelection.type === 'all') return invoke<string[]>('capture_all_monitors', { cursor })
   if (monitorSelection.type === 'index') {
-    return [await invoke<string>('capture_monitor', { index: monitorSelection.index })]
+    return [await invoke<string>('capture_monitor', { index: monitorSelection.index, cursor })]
   }
-  return [await invoke<string>('capture_fullscreen')]
+  return [await invoke<string>('capture_fullscreen', { cursor })]
 }
 
 /** Hides the main window (if enabled in Settings) and waits for it to disappear from screen. */
@@ -99,7 +100,11 @@ export function useCapture(t: Strings) {
 
   /** "Copy after capture" / "Save after capture" from Settings, on the raw capture. */
   const afterCapture = async (dataUrls: string[]) => {
-    const { copyAfterCapture, saveAfterCapture } = useSettingsStore.getState()
+    const { copyAfterCapture, saveAfterCapture, notifyOnCapture, focusAfterCapture } = useSettingsStore.getState()
+    // Only worth a toast when the app didn't come to the front to show the capture.
+    if (notifyOnCapture && !focusAfterCapture && !saveAfterCapture) {
+      notify(t.notifyCaptured, copyAfterCapture ? t.notifyCapturedCopied : t.notifyCapturedBody)
+    }
     const last = dataUrls[dataUrls.length - 1]
     if (copyAfterCapture && last) {
       await invoke('copy_to_clipboard', { data: last }).catch((err) => flash(`${t.copyFailed}: ${err}`))
@@ -109,6 +114,7 @@ export function useCapture(t: Strings) {
         try {
           const path = await quickSaveDataUrl(url)
           flash(`${t.savedTo} ${path}`, 4000)
+          if (notifyOnCapture) notify(t.notifySaved, path)
         } catch (err) {
           flash(`${t.saveFailed}: ${err}`)
         }
@@ -153,7 +159,7 @@ export function useCapture(t: Strings) {
     try {
       regionHidByUs = await hideMainIfEnabled()
       await waitCaptureDelay()
-      await invoke('open_region_selector')
+      await invoke('open_region_selector', { cursor: useSettingsStore.getState().includeCursor })
       // Restoring the window + setCapturing(false) happen when 'region-captured' fires
     } catch (err) {
       console.error('Region capture failed:', err)
@@ -164,6 +170,41 @@ export function useCapture(t: Strings) {
     }
   }
 
+  // Scroll capture, step 1: pick the area (region overlay in "scroll" mode).
+  const captureScroll = async () => {
+    setCapturing(true)
+    try {
+      regionHidByUs = await hideMainIfEnabled()
+      await waitCaptureDelay()
+      await invoke('open_region_selector', { cursor: false, mode: 'scroll' })
+    } catch (err) {
+      setStatus(`${t.captureFailed}: ${err}`)
+      if (regionHidByUs) await getCurrentWebviewWindow().show().catch(() => {})
+      regionHidByUs = false
+      setCapturing(false)
+    }
+  }
+
+  // Step 2: Rust scrolls the area and stitches the frames.
+  useEffect(() => {
+    const unlisten = listen<{ x: number; y: number; w: number; h: number }>('region-selected', async (event) => {
+      let url: string | null = null
+      try {
+        url = await invoke<string>('scroll_capture', { rect: event.payload })
+        await addTabFromUrl(url, 'region')
+      } catch (err) {
+        setStatus(`${t.captureFailed}: ${err}`)
+      } finally {
+        await restoreMain(regionHidByUs).catch(() => {})
+        regionHidByUs = false
+        setCapturing(false)
+      }
+      if (url) await afterCapture([url])
+    })
+    return () => { unlisten.then((fn) => fn()) }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [setCapturing, t])
+
   // Captures the window the user is on. Never hides the app first: if Kakera Snap
   // itself is the focused window, capturing it is exactly what was asked for.
   // With a timer, the user can switch to another window during the wait.
@@ -172,7 +213,7 @@ export function useCapture(t: Strings) {
     let urls: string[] = []
     try {
       await waitCaptureDelay()
-      const dataUrl = await invoke<string | null>('capture_focused_window')
+      const dataUrl = await invoke<string | null>('capture_focused_window', { cursor: useSettingsStore.getState().includeCursor })
       if (dataUrl) {
         urls = [dataUrl]
         await addTabFromUrl(dataUrl, 'window')
@@ -252,5 +293,5 @@ export function useCapture(t: Strings) {
     }
   }
 
-  return { captureFullscreen, captureRegion, captureActiveWindow, saveToFile, quickSave, copyToClipboard }
+  return { captureFullscreen, captureRegion, captureActiveWindow, captureScroll, saveToFile, quickSave, copyToClipboard }
 }

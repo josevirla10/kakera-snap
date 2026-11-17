@@ -40,6 +40,10 @@ interface SettingsStore {
   captureDelay: number
   /** Keep recent captures (editable) to reopen later. */
   historyEnabled: boolean
+  /** Draw the mouse pointer into captures. */
+  includeCursor: boolean
+  /** Toast when a capture or auto-save happens while the app stays in the background. */
+  notifyOnCapture: boolean
   setMonitorSelection: (sel: MonitorSelection) => void
   setHideOnCapture: (hide: boolean) => void
   setFocusAfterCapture: (focus: boolean) => void
@@ -59,6 +63,8 @@ interface SettingsStore {
   setSaveAfterCapture: (v: boolean) => void
   setCaptureDelay: (seconds: number) => void
   setHistoryEnabled: (v: boolean) => void
+  setIncludeCursor: (v: boolean) => void
+  setNotifyOnCapture: (v: boolean) => void
 }
 
 const STORAGE_KEY = 'kakera-snap-settings'
@@ -82,6 +88,8 @@ export const useSettingsStore = create<SettingsStore>()(
       saveAfterCapture: false,
       captureDelay: 0,
       historyEnabled: true,
+      includeCursor: false,
+      notifyOnCapture: true,
       setMonitorSelection: (sel) => set({ monitorSelection: sel }),
       setHideOnCapture: (hide) => set({ hideOnCapture: hide }),
       setFocusAfterCapture: (focus) => set({ focusAfterCapture: focus }),
@@ -108,6 +116,8 @@ export const useSettingsStore = create<SettingsStore>()(
       setSaveAfterCapture: (v) => set({ saveAfterCapture: v }),
       setCaptureDelay: (seconds) => set({ captureDelay: seconds }),
       setHistoryEnabled: (v) => set({ historyEnabled: v }),
+      setIncludeCursor: (v) => set({ includeCursor: v }),
+      setNotifyOnCapture: (v) => set({ notifyOnCapture: v }),
     }),
     {
       name: STORAGE_KEY,

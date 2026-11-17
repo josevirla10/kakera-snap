@@ -11,6 +11,7 @@ const ICONS = {
   capture: <><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 21h8M12 18v3"/></>,
   region: <><path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3"/><rect x="8" y="8" width="8" height="8" rx="1"/></>,
   window: <><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/><path d="M6.5 6.5h.01M9 6.5h.01"/></>,
+  scroll: <><rect x="6" y="3" width="12" height="18" rx="2"/><path d="M12 8v8M9.5 13.5L12 16l2.5-2.5"/></>,
   timer: <><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9.5 2h5"/></>,
   save: <><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17,21 17,13 7,13 7,21"/><polyline points="7,3 7,8 15,8"/></>,
   copy: <><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></>,
@@ -114,6 +115,7 @@ export interface ToolbarActions {
   onCapture: () => void
   onCaptureRegion: () => void
   onCaptureWindow: () => void
+  onCaptureScroll: () => void
   onQuickSave: () => void
   onSaveAs: () => void
   onSaveProject: () => void
@@ -162,6 +164,8 @@ export function Toolbar({ actions: a, isCapturing, isSaving, hasScreenshot, stat
           onClick={a.onCaptureRegion} disabled={isCapturing} />
         <ActionButton style={style} icon={ICONS.window} label={t.captureWindow} hint={t.captureWindow}
           onClick={a.onCaptureWindow} disabled={isCapturing} />
+        <ActionButton style={style} icon={ICONS.scroll} label={t.captureScroll} hint={t.captureScrollHint}
+          onClick={a.onCaptureScroll} disabled={isCapturing} />
         <ActionButton style="icons" icon={ICONS.timer} label={t.captureTimer}
           hint={`${t.captureTimer}: ${delay ? `${delay} s` : t.captureTimerOff} — ${t.captureTimerHint}`}
           badge={delay ? `${delay}s` : undefined}

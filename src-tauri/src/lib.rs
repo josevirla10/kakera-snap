@@ -1,3 +1,6 @@
+#[cfg(windows)]
+mod native;
+
 use base64::{engine::general_purpose, Engine};
 use std::collections::HashMap;
 use std::io::Cursor;
@@ -30,6 +33,9 @@ struct WindowInfo {
 /// Stores the full-screen screenshot taken before the region-selection overlay opens.
 struct OverlayState(Mutex<Option<String>>);
 
+/// What the region overlay is for: "capture" (default) or "scroll" (pick the area to scroll-capture).
+struct OverlayMode(Mutex<String>);
+
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 fn encode_rgba_image(image: image::RgbaImage) -> Result<String, String> {
@@ -40,6 +46,23 @@ fn encode_rgba_image(image: image::RgbaImage) -> Result<String, String> {
         .map_err(|e| e.to_string())?;
     let b64 = general_purpose::STANDARD.encode(cursor.into_inner());
     Ok(format!("data:image/png;base64,{}", b64))
+}
+
+/// Draws the mouse cursor onto a capture whose top-left is at (x, y) on screen.
+fn with_cursor(mut image: image::RgbaImage, cursor: Option<bool>, x: i32, y: i32) -> image::RgbaImage {
+    #[cfg(windows)]
+    if cursor.unwrap_or(false) {
+        native::draw_cursor(&mut image, x, y);
+    }
+    #[cfg(not(windows))]
+    let _ = (cursor, x, y);
+    image
+}
+
+fn capture_monitor_image(m: &xcap::Monitor, cursor: Option<bool>) -> Result<image::RgbaImage, String> {
+    let image = m.capture_image().map_err(|e| e.to_string())?;
+    let (x, y) = (m.x().unwrap_or(0), m.y().unwrap_or(0));
+    Ok(with_cursor(image, cursor, x, y))
 }
 
 fn primary_monitor() -> Result<xcap::Monitor, String> {
@@ -88,32 +111,27 @@ fn get_monitors() -> Result<Vec<MonitorInfo>, String> {
 }
 
 #[tauri::command]
-fn capture_fullscreen() -> Result<String, String> {
+fn capture_fullscreen(cursor: Option<bool>) -> Result<String, String> {
     let monitor = primary_monitor()?;
-    let image = monitor.capture_image().map_err(|e| e.to_string())?;
-    encode_rgba_image(image)
+    encode_rgba_image(capture_monitor_image(&monitor, cursor)?)
 }
 
 #[tauri::command]
-fn capture_monitor(index: usize) -> Result<String, String> {
+fn capture_monitor(index: usize, cursor: Option<bool>) -> Result<String, String> {
     let monitors = xcap::Monitor::all().map_err(|e| e.to_string())?;
     let monitor = monitors
         .into_iter()
         .nth(index)
         .ok_or_else(|| format!("Monitor {} not found", index))?;
-    let image = monitor.capture_image().map_err(|e| e.to_string())?;
-    encode_rgba_image(image)
+    encode_rgba_image(capture_monitor_image(&monitor, cursor)?)
 }
 
 #[tauri::command]
-fn capture_all_monitors() -> Result<Vec<String>, String> {
+fn capture_all_monitors(cursor: Option<bool>) -> Result<Vec<String>, String> {
     let monitors = xcap::Monitor::all().map_err(|e| e.to_string())?;
     monitors
         .iter()
-        .map(|m| {
-            let image = m.capture_image().map_err(|e| e.to_string())?;
-            encode_rgba_image(image)
-        })
+        .map(|m| encode_rgba_image(capture_monitor_image(m, cursor)?))
         .collect()
 }
 
@@ -136,14 +154,15 @@ fn get_windows() -> Result<Vec<WindowInfo>, String> {
 }
 
 #[tauri::command]
-fn capture_window_by_id(id: u32) -> Result<String, String> {
+fn capture_window_by_id(id: u32, cursor: Option<bool>) -> Result<String, String> {
     let windows = xcap::Window::all().map_err(|e| e.to_string())?;
     let window = windows
         .into_iter()
         .find(|w| w.id().map(|wid| wid == id).unwrap_or(false))
         .ok_or_else(|| format!("Window {} not found", id))?;
     let image = window.capture_image().map_err(|e| e.to_string())?;
-    encode_rgba_image(image)
+    let (x, y) = (window.x().unwrap_or(0), window.y().unwrap_or(0));
+    encode_rgba_image(with_cursor(image, cursor, x, y))
 }
 
 static SYSTEM_FONTS: OnceLock<Vec<String>> = OnceLock::new();
@@ -202,7 +221,7 @@ fn focus_main_window(app: AppHandle) -> Result<(), String> {
 /// Captures the window that currently has keyboard focus (the one the user is on).
 /// Returns None when no capturable window is focused (e.g. the desktop itself).
 #[tauri::command]
-fn capture_focused_window() -> Result<Option<String>, String> {
+fn capture_focused_window(cursor: Option<bool>) -> Result<Option<String>, String> {
     let windows = xcap::Window::all().map_err(|e| e.to_string())?;
     let Some(window) = windows
         .into_iter()
@@ -211,7 +230,8 @@ fn capture_focused_window() -> Result<Option<String>, String> {
         return Ok(None);
     };
     let image = window.capture_image().map_err(|e| e.to_string())?;
-    encode_rgba_image(image).map(Some)
+    let (x, y) = (window.x().unwrap_or(0), window.y().unwrap_or(0));
+    encode_rgba_image(with_cursor(image, cursor, x, y)).map(Some)
 }
 
 #[tauri::command]
@@ -363,11 +383,14 @@ fn copy_to_clipboard(data: String) -> Result<(), String> {
 async fn open_region_selector(
     app: AppHandle,
     state: State<'_, OverlayState>,
+    mode_state: State<'_, OverlayMode>,
+    cursor: Option<bool>,
+    mode: Option<String>,
 ) -> Result<(), String> {
+    *mode_state.0.lock().unwrap() = mode.unwrap_or_else(|| "capture".into());
     let monitor = primary_monitor()?;
 
-    let image = monitor.capture_image().map_err(|e| e.to_string())?;
-    let data_url = encode_rgba_image(image)?;
+    let data_url = encode_rgba_image(capture_monitor_image(&monitor, cursor)?)?;
 
     *state.0.lock().unwrap() = Some(data_url);
 
@@ -409,6 +432,155 @@ async fn open_region_selector(
 #[tauri::command]
 fn get_overlay_screenshot(state: State<'_, OverlayState>) -> Option<String> {
     state.0.lock().unwrap().clone()
+}
+
+#[tauri::command]
+fn get_overlay_mode(mode: State<'_, OverlayMode>) -> String {
+    mode.0.lock().unwrap().clone()
+}
+
+/// A rectangle in physical pixels, relative to the primary monitor.
+#[derive(serde::Deserialize, serde::Serialize, Clone, Copy)]
+struct PixelRect {
+    x: u32,
+    y: u32,
+    w: u32,
+    h: u32,
+}
+
+/// Scroll mode: the overlay hands back the chosen area instead of an image.
+#[tauri::command]
+fn finish_region_select(app: AppHandle, state: State<'_, OverlayState>, rect: PixelRect) -> Result<(), String> {
+    *state.0.lock().unwrap() = None;
+    if let Some(overlay) = app.get_webview_window("overlay") {
+        overlay.close().map_err(|e| e.to_string())?;
+    }
+    if let Some(main) = app.get_webview_window("main") {
+        main.emit("region-selected", rect).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+// ── Scroll capture ───────────────────────────────────────────────────────────
+// Scrolls the content under a screen area step by step, capturing the area each
+// time, and stitches the frames by finding how far the content moved.
+
+const SCROLL_MAX_STEPS: usize = 60;
+const SCROLL_MAX_HEIGHT: u32 = 30_000;
+
+/// One hash per pixel row (FNV-1a over the row's bytes).
+fn row_hashes(img: &image::RgbaImage) -> Vec<u64> {
+    img.rows()
+        .map(|row| {
+            let mut h: u64 = 0xcbf29ce484222325;
+            for px in row {
+                for &b in &px.0[..3] {
+                    h ^= b as u64;
+                    h = h.wrapping_mul(0x100000001b3);
+                }
+            }
+            h
+        })
+        .collect()
+}
+
+/// How many rows the content moved up between frames `a` and `b`, or None if
+/// they can't be aligned. Only distinctive rows count: plain backgrounds repeat
+/// the same row many times and would match at every offset.
+fn find_shift(a: &[u64], b: &[u64]) -> Option<usize> {
+    let h = a.len();
+    let mut freq: HashMap<u64, usize> = HashMap::new();
+    for &r in a {
+        *freq.entry(r).or_default() += 1;
+    }
+    let distinctive = |r: u64| freq.get(&r).copied().unwrap_or(0) <= 2;
+    let min_overlap = (h / 6).max(8);
+    let (mut best, mut best_score) = (None, 0.0f64);
+    for s in 1..h.saturating_sub(min_overlap) {
+        let (mut considered, mut matched) = (0usize, 0usize);
+        for i in 0..h - s {
+            if distinctive(a[i + s]) {
+                considered += 1;
+                if a[i + s] == b[i] {
+                    matched += 1;
+                }
+            }
+        }
+        if considered < 4 {
+            continue;
+        }
+        let score = matched as f64 / considered as f64;
+        if score > best_score {
+            best_score = score;
+            best = Some(s);
+        }
+    }
+    if best_score >= 0.8 { best } else { None }
+}
+
+fn scroll_capture_blocking(rect: PixelRect) -> Result<String, String> {
+    #[cfg(not(windows))]
+    {
+        let _ = rect;
+        return Err("Scroll capture is only available on Windows".into());
+    }
+    #[cfg(windows)]
+    {
+        let monitor = primary_monitor()?;
+        let (mx, my) = (monitor.x().unwrap_or(0), monitor.y().unwrap_or(0));
+        let grab = || -> Result<image::RgbaImage, String> {
+            let full = monitor.capture_image().map_err(|e| e.to_string())?;
+            let w = rect.w.min(full.width().saturating_sub(rect.x)).max(1);
+            let h = rect.h.min(full.height().saturating_sub(rect.y)).max(1);
+            Ok(image::imageops::crop_imm(&full, rect.x, rect.y, w, h).to_image())
+        };
+
+        let saved_cursor = native::cursor_pos();
+        let (cx, cy) = (mx + (rect.x + rect.w / 2) as i32, my + (rect.y + rect.h / 2) as i32);
+        // Fewer wheel notches for short areas, so consecutive frames still overlap.
+        let notches = if rect.h < 400 { 1 } else if rect.h < 800 { 2 } else { 3 };
+
+        let mut prev = grab()?;
+        let width = prev.width();
+        let frame_h = prev.height() as usize;
+        let mut out: Vec<u8> = prev.as_raw().clone();
+        let mut out_h = prev.height();
+
+        for _ in 0..SCROLL_MAX_STEPS {
+            native::scroll_at(cx, cy, -notches);
+            // Smooth scrolling animates; wait for it to settle.
+            std::thread::sleep(std::time::Duration::from_millis(550));
+            let cur = grab()?;
+            if cur.width() != width {
+                break;
+            }
+            let (ha, hb) = (row_hashes(&prev), row_hashes(&cur));
+            if ha == hb {
+                break; // nothing moved: reached the end
+            }
+            let Some(shift) = find_shift(&ha, &hb) else { break };
+            // Append only the rows that scrolled into view.
+            let start = (frame_h - shift) * width as usize * 4;
+            out.extend_from_slice(&cur.as_raw()[start..]);
+            out_h += shift as u32;
+            prev = cur;
+            if out_h >= SCROLL_MAX_HEIGHT {
+                break;
+            }
+        }
+        if let Some((x, y)) = saved_cursor {
+            native::set_cursor_pos(x, y);
+        }
+        let img = image::RgbaImage::from_raw(width, out_h, out).ok_or("Could not assemble the capture")?;
+        encode_rgba_image(img)
+    }
+}
+
+#[tauri::command]
+async fn scroll_capture(rect: PixelRect) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || scroll_capture_blocking(rect))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 /// Called by the overlay after the user confirms a selection.
@@ -589,6 +761,56 @@ fn write_text_file(path: String, contents: String) -> Result<(), String> {
     std::fs::write(&path, contents).map_err(|e| e.to_string())
 }
 
+// ── OCR ──────────────────────────────────────────────────────────────────────
+
+/// Installed OCR languages (empty off Windows).
+#[tauri::command]
+fn ocr_languages() -> Result<Vec<serde_json::Value>, String> {
+    #[cfg(windows)]
+    {
+        Ok(native::ocr_languages()?
+            .into_iter()
+            .map(|l| serde_json::json!({ "tag": l.tag, "name": l.name }))
+            .collect())
+    }
+    #[cfg(not(windows))]
+    Ok(Vec::new())
+}
+
+/// Recognizes the text in a PNG data URL with the Windows OCR engine.
+/// Small images are upscaled (small UI text reads much better at 2x) and huge
+/// ones downscaled to the engine's limit. Runs off the main thread.
+#[tauri::command]
+async fn ocr_image(data: String, lang: Option<String>) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let b64 = data.split(',').nth(1).unwrap_or(&data);
+        let bytes = general_purpose::STANDARD.decode(b64).map_err(|e| e.to_string())?;
+        #[cfg(windows)]
+        {
+            let img = image::load_from_memory(&bytes).map_err(|e| e.to_string())?;
+            let max = native::ocr_max_dimension() as f32;
+            let (w, h) = (img.width() as f32, img.height() as f32);
+            let mut scale: f32 = if h < 700.0 && w < 1800.0 { 2.0 } else { 1.0 };
+            scale = scale.min(max / w.max(h));
+            let img = if (scale - 1.0).abs() > 0.01 {
+                img.resize((w * scale) as u32, (h * scale) as u32, image::imageops::FilterType::CatmullRom)
+            } else {
+                img
+            };
+            let mut png = Cursor::new(Vec::new());
+            img.write_to(&mut png, image::ImageFormat::Png).map_err(|e| e.to_string())?;
+            native::ocr(&png.into_inner(), lang.filter(|l| !l.is_empty()))
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (bytes, lang);
+            Err("OCR is only available on Windows".to_string())
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 // ── Capture history ──────────────────────────────────────────────────────────
 // Each entry is a project file (`{id}.ksnap`, same format as "Save project") plus
 // a small JPEG thumbnail, in the app data folder.
@@ -699,7 +921,13 @@ pub fn run() {
     tauri::Builder::default()
         .manage(OverlayState(Mutex::new(None)))
         .manage(HotkeyState(Mutex::new(HashMap::new())))
+        .manage(OverlayMode(Mutex::new("capture".into())))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            Some(vec!["--hidden"]),
+        ))
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, shortcut, event| {
@@ -722,6 +950,13 @@ pub fn run() {
         .setup(|app| {
             // Capture hotkeys are registered by the main window on load (set_hotkeys),
             // from the user's saved configuration.
+
+            // Started with Windows (autostart passes --hidden): stay in the tray.
+            if std::env::args().any(|a| a == "--hidden") {
+                if let Some(main_win) = app.get_webview_window("main") {
+                    let _ = main_win.hide();
+                }
+            }
 
             // Main window: intercept close to hide (app lives in tray)
             if let Some(main_win) = app.get_webview_window("main") {
@@ -828,6 +1063,11 @@ pub fn run() {
             history_get,
             history_delete,
             history_clear,
+            ocr_languages,
+            ocr_image,
+            get_overlay_mode,
+            finish_region_select,
+            scroll_capture,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

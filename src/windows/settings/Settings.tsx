@@ -11,6 +11,7 @@ import { AppearanceSettings } from './AppearanceSettings'
 import { HotkeySettings } from './HotkeySettings'
 import { QuickSaveSettings } from './QuickSaveSettings'
 import { useTheme } from '../../hooks/useTheme'
+import { enable as enableAutostart, disable as disableAutostart, isEnabled as isAutostartEnabled } from '@tauri-apps/plugin-autostart'
 import './settings.css'
 
 interface MonitorInfo {
@@ -139,9 +140,26 @@ export function Settings() {
     exportFormat, setExportFormat, jpegQuality, setJpegQuality,
     captureDelay, setCaptureDelay, copyAfterCapture, setCopyAfterCapture,
     saveAfterCapture, setSaveAfterCapture, historyEnabled, setHistoryEnabled,
+    includeCursor, setIncludeCursor, notifyOnCapture, setNotifyOnCapture,
   } = useSettingsStore()
   const [monitors, setMonitors] = useState<MonitorInfo[]>([])
   const [tab, setTab] = useState<TabId>(readSavedTab)
+  // Start with Windows: the OS registry entry is the source of truth, not our settings.
+  const [autostart, setAutostart] = useState<boolean | null>(null)
+
+  useEffect(() => {
+    isAutostartEnabled().then(setAutostart).catch(() => setAutostart(false))
+  }, [])
+
+  const toggleAutostart = async (on: boolean) => {
+    try {
+      if (on) await enableAutostart()
+      else await disableAutostart()
+      setAutostart(await isAutostartEnabled())
+    } catch {
+      setAutostart(await isAutostartEnabled().catch(() => false))
+    }
+  }
 
   useEffect(() => {
     invoke<MonitorInfo[]>('get_monitors')
@@ -262,6 +280,10 @@ export function Settings() {
                   </span>
                 </label>
                 <label className="radio-option">
+                  <input type="checkbox" checked={includeCursor} onChange={(e) => setIncludeCursor(e.target.checked)} />
+                  <span>{t.settingsIncludeCursor}</span>
+                </label>
+                <label className="radio-option">
                   <input type="checkbox" checked={focusAfterCapture} onChange={(e) => setFocusAfterCapture(e.target.checked)} />
                   <span>
                     {t.settingsFocusAfterCapture}
@@ -292,6 +314,13 @@ export function Settings() {
                   <span>{t.settingsSaveAfterCapture}</span>
                 </label>
                 <label className="radio-option">
+                  <input type="checkbox" checked={notifyOnCapture} onChange={(e) => setNotifyOnCapture(e.target.checked)} />
+                  <span>
+                    {t.settingsNotify}
+                    <span className="monitor-meta">{t.settingsNotifyHint}</span>
+                  </span>
+                </label>
+                <label className="radio-option">
                   <input type="checkbox" checked={historyEnabled} onChange={(e) => setHistoryEnabled(e.target.checked)} />
                   <span>
                     {t.settingsHistory}
@@ -299,6 +328,17 @@ export function Settings() {
                   </span>
                 </label>
               </div>
+            </section>
+
+            <section className="settings-section">
+              <h2 className="section-title">{t.settingsSystemSection}</h2>
+              <label className="radio-option">
+                <input type="checkbox" checked={autostart ?? false} disabled={autostart === null} onChange={(e) => toggleAutostart(e.target.checked)} />
+                <span>
+                  {t.settingsAutostart}
+                  <span className="monitor-meta">{t.settingsAutostartHint}</span>
+                </span>
+              </label>
             </section>
 
             <section className="settings-section">

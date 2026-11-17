@@ -952,6 +952,15 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
     setTimeout(() => useEditorStore.getState().setStatus(null), 2000)
   }
 
+  /** Reads the text inside the crop selection (OCR); the dialog lives in App. */
+  const ocrSelection = () => {
+    const rect = cropRectRef.current
+    if (!rect || !image) return
+    const { x, y, w: pw, h: ph } = clampCropRect(rect, image.naturalWidth, image.naturalHeight)
+    const canvas = extractRegionCanvas(image, x, y, pw, ph)
+    window.dispatchEvent(new CustomEvent('kakera-ocr', { detail: canvas.toDataURL('image/png') }))
+  }
+
   const copySelection = async () => {
     const rect = cropRectRef.current
     if (!rect || !image) return
@@ -1872,6 +1881,11 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" width="14" height="14">
               <circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/>
               <line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.47" y1="14.48" x2="20" y2="20"/><line x1="8.12" y1="8.12" x2="12" y2="12"/>
+            </svg>
+          </button>
+          <button className="crop-action-btn crop-ocr" onClick={ocrSelection} title={t.ocrSelection}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" width="14" height="14">
+              <path d="M4 7V4h16v3M9 20h6M12 4v16"/>
             </svg>
           </button>
           <button className="crop-action-btn crop-cancel" onClick={() => setCropRect(null)} title={t.cropCancel}>✕</button>

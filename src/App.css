@@ -1579,3 +1579,60 @@ body {
 .beautify-bg.active {
   border-color: var(--text-primary);
 }
+
+/* ── OCR ─────────────────────────────────────────────── */
+.ocr-modal {
+  width: min(640px, 94vw);
+  max-height: 86vh;
+}
+
+.ocr-top {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+}
+
+.ocr-thumb {
+  width: 140px;
+  max-height: 90px;
+  object-fit: contain;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg-base);
+}
+
+.ocr-status {
+  padding: 24px 0;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.ocr-error {
+  color: var(--status-err);
+}
+
+.ocr-text {
+  width: 100%;
+  min-height: 220px;
+  padding: 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg-base);
+  color: var(--text-primary);
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  resize: vertical;
+  outline: none;
+  user-select: text;
+}
+
+.ocr-text:focus {
+  border-color: var(--accent);
+}
+
+.crop-ocr {
+  background: #7c5cfc;
+  color: white;
+}
