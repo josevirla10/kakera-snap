@@ -251,25 +251,27 @@ async fn open_region_selector(
         .primary_monitor()
         .map_err(|e| e.to_string())?
         .ok_or_else(|| "No primary monitor found".to_string())?;
-    let scale = tauri_monitor.scale_factor();
-    let size = tauri_monitor.size();
-    let pos = tauri_monitor.position();
-    let logical_w = size.width as f64 / scale;
-    let logical_h = size.height as f64 / scale;
-    let logical_x = pos.x as f64 / scale;
-    let logical_y = pos.y as f64 / scale;
+    let size = *tauri_monitor.size();
+    let pos = *tauri_monitor.position();
 
-    WebviewWindowBuilder::new(&app, "overlay", WebviewUrl::App("overlay.html".into()))
+    // Build hidden, then place it in exact physical pixels. Positioning in logical units
+    // rounds at fractional scales (125%, 150%) and leaves a gap at the monitor edge;
+    // the Windows shadow on undecorated windows adds an invisible border too.
+    let overlay = WebviewWindowBuilder::new(&app, "overlay", WebviewUrl::App("overlay.html".into()))
         .title("Kakera Snap — Select Region")
         .decorations(false)
+        .shadow(false)
         .transparent(true)
         .always_on_top(true)
         .skip_taskbar(true)
         .resizable(false)
-        .inner_size(logical_w, logical_h)
-        .position(logical_x, logical_y)
+        .visible(false)
         .build()
         .map_err(|e| e.to_string())?;
+    overlay.set_position(tauri::PhysicalPosition::new(pos.x, pos.y)).map_err(|e| e.to_string())?;
+    overlay.set_size(tauri::PhysicalSize::new(size.width, size.height)).map_err(|e| e.to_string())?;
+    overlay.show().map_err(|e| e.to_string())?;
+    let _ = overlay.set_focus();
 
     Ok(())
 }

@@ -91,6 +91,20 @@ export function Overlay() {
     })
   }, [drawFrame])
 
+  // Keep the canvas matched to the window: Rust sizes the window right after
+  // creating it, which can land after this component mounted.
+  useEffect(() => {
+    const onResize = () => {
+      const canvas = canvasRef.current
+      if (!canvas) return
+      canvas.width = window.innerWidth
+      canvas.height = window.innerHeight
+      if (!isDragging.current) drawFrame(null)
+    }
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [drawFrame])
+
   // ── Keyboard: ESC cancels ─────────────────────────────────────────────────
 
   useEffect(() => {
@@ -162,6 +176,8 @@ export function Overlay() {
       style={{
         position: 'fixed',
         inset: 0,
+        width: '100%',
+        height: '100%',
         display: 'block',
         cursor: ready ? 'crosshair' : 'wait',
         userSelect: 'none',

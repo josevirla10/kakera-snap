@@ -49,8 +49,18 @@ function App() {
   const getExportDataUrl = (): string | undefined => {
     if (!activeTab) return undefined
     if (!stageRef.current) return activeTab.screenshot.dataUrl
-    const pixelRatio = activeTab.screenshot.width / stageRef.current.width()
-    return stageRef.current.toDataURL({ pixelRatio })
+    // The stage fills the editor panel and is panned/zoomed, so export only the
+    // image's rectangle (in screen coords) and undo the zoom via pixelRatio to
+    // get exactly the native screenshot resolution, whatever the current view.
+    const stage = stageRef.current
+    const scale = stage.scaleX()
+    return stage.toDataURL({
+      x: stage.x(),
+      y: stage.y(),
+      width: activeTab.screenshot.width * scale,
+      height: activeTab.screenshot.height * scale,
+      pixelRatio: 1 / scale,
+    })
   }
 
   const handleSave = () => {

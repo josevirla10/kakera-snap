@@ -1089,20 +1089,31 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
     const { dx, dy } = pd(ann.id)
     const gx = a.x + dx, gy = a.y + dy
     const rotation = a.rotation ?? 0
+    // Same transform for the image and its selection outline: rotate around the center.
+    const transform = {
+      x: gx + a.width / 2, y: gy + a.height / 2,
+      offsetX: a.width / 2, offsetY: a.height / 2,
+      rotation,
+    }
     return (
-      <Group
-        key={ann.id} id={ann.id}
-        x={gx + a.width / 2} y={gy + a.height / 2}
-        offsetX={a.width / 2} offsetY={a.height / 2}
-        rotation={rotation}
-        onClick={() => { if (activeTool === 'select') setSelectedId(ann.id) }}
-        onMouseDown={(e) => { if (activeTool === 'select') startAnnDrag(e, ann) }}
-      >
-        <Group clipFunc={(ann.type === 'image' && rotation === 0) ? (ctx: Konva.Context) => { ctx.rect(-gx, -gy, natW, natH) } : undefined}>
-          <KonvaImage image={rasterImg} x={0} y={0} width={a.width} height={a.height} />
+      <Group key={ann.id}>
+        {/* The clip lives on an unrotated outer group in canvas coordinates, so it always
+            matches the canvas edges no matter how the inner content is rotated. */}
+        <Group clipFunc={(ctx: Konva.Context) => { ctx.rect(0, 0, natW, natH) }}>
+          <Group
+            id={ann.id}
+            {...transform}
+            onClick={() => { if (activeTool === 'select') setSelectedId(ann.id) }}
+            onMouseDown={(e) => { if (activeTool === 'select') startAnnDrag(e, ann) }}
+          >
+            <KonvaImage image={rasterImg} x={0} y={0} width={a.width} height={a.height} />
+          </Group>
         </Group>
+        {/* The outline stays unclipped so the element's full bounds are visible while selected. */}
         {isSel(ann.id) && (
-          <Rect x={0} y={0} width={a.width} height={a.height} stroke="#4fc3f7" strokeWidth={1.5} fill="transparent" listening={false} />
+          <Group {...transform} listening={false}>
+            <Rect x={0} y={0} width={a.width} height={a.height} stroke="#4fc3f7" strokeWidth={1.5} fill="transparent" />
+          </Group>
         )}
       </Group>
     )
