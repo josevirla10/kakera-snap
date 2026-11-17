@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useEditorStore } from '../store/editorStore'
 import { useLanguage } from '../context/LanguageContext'
+import { FontPicker } from './FontPicker'
 import type { ToolType, Annotation, ShapeKind } from '../types'
 
 const SHAPE_LABELS: Record<ShapeKind, { en: string; es: string }> = {
@@ -42,12 +43,46 @@ const PALETTE = [
 
 const STROKE_WIDTHS = [2, 4, 7] as const
 const OUTLINE_WIDTHS = [0, 1, 2, 3, 4] as const
-const FONTS: { label: string; value: string }[] = [
-  { label: 'Sans',   value: 'system-ui, -apple-system, sans-serif' },
-  { label: 'Serif',  value: 'Georgia, Times New Roman, serif' },
-  { label: 'Mono',   value: 'Courier New, Courier, monospace' },
-  { label: 'Impact', value: 'Impact, Arial Black, sans-serif' },
-]
+
+interface NumberStepperProps {
+  value: number
+  min: number
+  max: number
+  onChange: (v: number) => void
+  title?: string
+}
+
+/**
+ * − [n] + control. Typing keeps a draft and only applies values inside the range,
+ * so multi-digit numbers can be typed without clamping on every keystroke.
+ */
+function NumberStepper({ value, min, max, onChange, title }: NumberStepperProps) {
+  const [draft, setDraft] = useState<string | null>(null)
+  const clamp = (v: number) => Math.min(max, Math.max(min, Math.round(v)))
+  const commit = () => {
+    if (draft === null) return
+    const v = Number(draft)
+    if (draft.trim() !== '' && !Number.isNaN(v)) onChange(clamp(v))
+    setDraft(null)
+  }
+  return (
+    <div className="text-size-row" title={title}>
+      <button className="text-size-btn" onClick={() => onChange(clamp(value - 1))}>−</button>
+      <input
+        type="number" min={min} max={max} className="text-size-input"
+        value={draft ?? String(value)}
+        onChange={(e) => {
+          setDraft(e.target.value)
+          const v = Number(e.target.value)
+          if (e.target.value.trim() !== '' && !Number.isNaN(v) && v >= min && v <= max) onChange(Math.round(v))
+        }}
+        onBlur={commit}
+        onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }}
+      />
+      <button className="text-size-btn" onClick={() => onChange(clamp(value + 1))}>+</button>
+    </div>
+  )
+}
 
 interface ToolButtonProps {
   tool: ToolType
@@ -73,10 +108,10 @@ export function ToolsSidebar() {
   const { t, lang } = useLanguage()
   const {
     activeTool, activeColor, strokeWidth, fontSize, fontFamily, fontStyle,
-    shapeKind, highlightOpacity, textOutlineWidth, textOutlineColor,
+    shapeKind, highlightOpacity, textOutlineWidth, textOutlineColor, fillColor,
     selectedId, activeTabId, tabs,
     setActiveTool, setActiveColor, setStrokeWidth, setFontSize, setFontFamily, setFontStyle,
-    setShapeKind, setHighlightOpacity, setTextOutlineWidth, setTextOutlineColor,
+    setShapeKind, setHighlightOpacity, setTextOutlineWidth, setTextOutlineColor, setFillColor,
     updateAnnotation,
   } = useEditorStore()
 
@@ -108,6 +143,25 @@ export function ToolsSidebar() {
   const selectedHasStroke = selectedAnn && 'strokeWidth' in selectedAnn
   const selectedIsHighlight = selectedAnn?.type === 'highlight'
   const selectedHasFontSize = selectedAnn && 'fontSize' in selectedAnn
+  const selectedHasColor = selectedAnn && 'color' in selectedAnn
+  const selectedHasFill = selectedAnn?.type === 'rect' || selectedAnn?.type === 'shape' || selectedAnn?.type === 'textbox'
+  // Rects, shapes and text boxes can drop their border entirely (strokeWidth 0).
+  const borderOptional = selectedAnn ? selectedHasFill : (activeTool === 'rect' || activeTool === 'shape' || activeTool === 'textbox')
+  const showFill = selectedHasFill || (!selectedAnn && (activeTool === 'rect' || activeTool === 'shape' || activeTool === 'textbox'))
+
+  const handleColor = (c: string) => {
+    setActiveColor(c)
+    if (selectedHasColor && activeTabId && selectedAnn) {
+      updateAnnotation(activeTabId, { ...selectedAnn, color: c } as Annotation)
+    }
+  }
+
+  const handleFill = (f: string | null) => {
+    setFillColor(f)
+    if (selectedHasFill && activeTabId && selectedAnn) {
+      updateAnnotation(activeTabId, { ...selectedAnn, fill: f ?? undefined } as Annotation)
+    }
+  }
 
   const handleStrokeWidth = (w: number) => {
     setStrokeWidth(w)
@@ -177,6 +231,9 @@ export function ToolsSidebar() {
   const displayFontStyle = selectedHasFontSize ? (selectedAnn as unknown as { fontStyle: string }).fontStyle : fontStyle
   const displayFontFamily = selectedHasFontSize ? (selectedAnn as unknown as { fontFamily: string }).fontFamily : fontFamily
   const displayOutlineWidth = selectedHasFontSize ? (selectedAnn as unknown as { outlineWidth?: number }).outlineWidth ?? 0 : textOutlineWidth
+  const displayStrokeWidth = selectedHasStroke ? (selectedAnn as { strokeWidth: number }).strokeWidth : strokeWidth
+  const displayColor = selectedHasColor ? (selectedAnn as { color: string }).color : activeColor
+  const displayFill = selectedHasFill ? (selectedAnn as { fill?: string }).fill ?? null : fillColor
   const displayOutlineColor = selectedHasFontSize ? (selectedAnn as unknown as { outlineColor?: string }).outlineColor ?? '#000000' : textOutlineColor
 
   const isBold = displayFontStyle.includes('bold')
@@ -309,16 +366,26 @@ export function ToolsSidebar() {
       {(activeTool === 'arrow' || activeTool === 'rect' || activeTool === 'textbox' || activeTool === 'draw' || activeTool === 'shape' || selectedHasStroke) && (
         <>
           <div className="sidebar-section sidebar-strokes">
-            {STROKE_WIDTHS.map((w) => (
+            {(borderOptional ? [0, ...STROKE_WIDTHS] : STROKE_WIDTHS).map((w) => (
               <button
                 key={w}
-                className={`stroke-btn${(selectedHasStroke ? (selectedAnn as { strokeWidth: number }).strokeWidth : strokeWidth) === w ? ' stroke-active' : ''}`}
+                className={`stroke-btn${displayStrokeWidth === w ? ' stroke-active' : ''}`}
                 onClick={() => handleStrokeWidth(w)}
-                title={`${w}px`}
+                title={w === 0 ? t.noBorder : `${w}px`}
               >
-                <span style={{ display: 'block', height: w, background: 'currentColor', borderRadius: w, width: 20 }} />
+                {w === 0
+                  ? <span style={{ fontSize: 11, lineHeight: 1 }}>✕</span>
+                  : <span style={{ display: 'block', height: w, background: 'currentColor', borderRadius: w, width: 20 }} />}
               </button>
             ))}
+          </div>
+          <div className="sidebar-section">
+            <NumberStepper
+              value={displayStrokeWidth}
+              min={borderOptional ? 0 : 1} max={50}
+              onChange={handleStrokeWidth}
+              title={t.strokeWidthLabel}
+            />
           </div>
           <div className="sidebar-divider"/>
         </>
@@ -383,18 +450,8 @@ export function ToolsSidebar() {
           </div>
 
           {/* Font family */}
-          <div className="sidebar-section" style={{ gap: 3 }}>
-            {FONTS.map(f => (
-              <button
-                key={f.value}
-                className={`font-btn${displayFontFamily === f.value ? ' font-btn-active' : ''}`}
-                style={{ fontFamily: f.value }}
-                onClick={() => handleFontFamily(f.value)}
-                title={f.value}
-              >
-                {f.label}
-              </button>
-            ))}
+          <div className="sidebar-section">
+            <FontPicker value={displayFontFamily} onChange={handleFontFamily} />
           </div>
 
           {/* Text outline */}
@@ -412,8 +469,24 @@ export function ToolsSidebar() {
               </button>
             ))}
           </div>
+          <div className="sidebar-section">
+            <NumberStepper
+              value={displayOutlineWidth}
+              min={0} max={20}
+              onChange={handleOutlineWidth}
+              title={t.textOutlineLabel}
+            />
+          </div>
           {displayOutlineWidth > 0 && (
             <div className="sidebar-section sidebar-colors" style={{ marginTop: 2 }}>
+              {displayColor !== '#000000' && displayColor !== '#ffffff' && (
+                <button
+                  className={`color-swatch${displayOutlineColor === displayColor ? ' color-active' : ''}`}
+                  style={{ background: displayColor }}
+                  onClick={() => handleOutlineColor(displayColor)}
+                  title={t.fillSameColor}
+                />
+              )}
               <button
                 className={`color-swatch${displayOutlineColor === '#000000' ? ' color-active' : ''}`}
                 style={{ background: '#000000' }}
@@ -448,22 +521,72 @@ export function ToolsSidebar() {
         </>
       )}
 
+      {/* Fill (rect / shape / textbox) */}
+      {showFill && (
+        <>
+          <div className="sidebar-section">
+            <span className="sidebar-label">{t.fillLabel}</span>
+            <div className="sidebar-colors">
+              <button
+                className={`color-swatch color-swatch-none${displayFill === null ? ' color-active' : ''}`}
+                onClick={() => handleFill(null)}
+                title={t.noFill}
+              >✕</button>
+              <button
+                className={`color-swatch${displayFill !== null && displayFill === displayColor ? ' color-active' : ''}`}
+                style={{ background: displayColor }}
+                onClick={() => handleFill(displayColor)}
+                title={t.fillSameColor}
+              />
+              <button
+                className={`color-swatch${displayFill === '#ffffff' && displayColor !== '#ffffff' ? ' color-active' : ''}`}
+                style={{ background: '#ffffff' }}
+                onClick={() => handleFill('#ffffff')}
+                title={lang === 'es' ? 'Blanco' : 'White'}
+              />
+              <button
+                className={`color-swatch${displayFill === '#111111' && displayColor !== '#111111' ? ' color-active' : ''}`}
+                style={{ background: '#111111' }}
+                onClick={() => handleFill('#111111')}
+                title={lang === 'es' ? 'Negro' : 'Black'}
+              />
+              <label className="color-custom" title={lang === 'es' ? 'Color personalizado' : 'Custom color'}>
+                <input
+                  type="color"
+                  value={displayFill ?? '#ffffff'}
+                  onChange={(e) => handleFill(e.target.value)}
+                  style={{ opacity: 0, position: 'absolute', width: 0, height: 0 }}
+                />
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" width="16" height="16">
+                  <circle cx="12" cy="12" r="9"/>
+                  <path d="M12 3a9 9 0 0 1 9 9" stroke="red"/>
+                  <path d="M21 12a9 9 0 0 1-9 9" stroke="blue"/>
+                  <path d="M12 21a9 9 0 0 1-9-9" stroke="green"/>
+                  <path d="M3 12a9 9 0 0 1 9-9" stroke="orange"/>
+                </svg>
+              </label>
+            </div>
+          </div>
+          <div className="sidebar-divider"/>
+        </>
+      )}
+
       {/* Color palette */}
       <div className="sidebar-section sidebar-colors">
         {PALETTE.map((color) => (
           <button
             key={color}
-            className={`color-swatch${activeColor === color ? ' color-active' : ''}`}
+            className={`color-swatch${displayColor === color ? ' color-active' : ''}`}
             style={{ background: color }}
-            onClick={() => setActiveColor(color)}
+            onClick={() => handleColor(color)}
             title={color}
           />
         ))}
         <label className="color-custom" title="Custom color">
           <input
             type="color"
-            value={activeColor}
-            onChange={(e) => setActiveColor(e.target.value)}
+            value={displayColor}
+            onChange={(e) => handleColor(e.target.value)}
             style={{ opacity: 0, position: 'absolute', width: 0, height: 0 }}
           />
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" width="16" height="16">

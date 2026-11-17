@@ -1,6 +1,6 @@
 use base64::{engine::general_purpose, Engine};
 use std::io::Cursor;
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
@@ -142,6 +142,41 @@ fn capture_window_by_id(id: u32) -> Result<String, String> {
         .ok_or_else(|| format!("Window {} not found", id))?;
     let image = window.capture_image().map_err(|e| e.to_string())?;
     encode_rgba_image(image)
+}
+
+static SYSTEM_FONTS: OnceLock<Vec<String>> = OnceLock::new();
+
+/// Installed font family names (system-wide and per-user), sorted and deduplicated.
+/// Scanning parses every font file, so it runs off the main thread and is cached.
+#[tauri::command]
+async fn list_system_fonts() -> Result<Vec<String>, String> {
+    if let Some(fonts) = SYSTEM_FONTS.get() {
+        return Ok(fonts.clone());
+    }
+    let fonts = tauri::async_runtime::spawn_blocking(|| {
+        let mut db = fontdb::Database::new();
+        db.load_system_fonts();
+        let mut names: Vec<String> = db
+            .faces()
+            .filter_map(|face| {
+                // Prefer the English family name; that's the one the webview resolves.
+                let name = face
+                    .families
+                    .iter()
+                    .find(|(_, lang)| *lang == fontdb::Language::English_UnitedStates)
+                    .or_else(|| face.families.first())
+                    .map(|(name, _)| name.trim().to_string())?;
+                // '@'-prefixed families are vertical-text variants of CJK fonts.
+                (!name.is_empty() && !name.starts_with('@')).then_some(name)
+            })
+            .collect();
+        names.sort_by_key(|n| n.to_lowercase());
+        names.dedup();
+        names
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    Ok(SYSTEM_FONTS.get_or_init(|| fonts).clone())
 }
 
 /// Brings the main window to the front. Windows refuses `set_focus` from a background
@@ -474,6 +509,7 @@ pub fn run() {
             capture_window_by_id,
             capture_focused_window,
             focus_main_window,
+            list_system_fonts,
             save_screenshot,
             copy_to_clipboard,
             read_clipboard_image,

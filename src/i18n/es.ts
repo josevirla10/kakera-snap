@@ -22,6 +22,17 @@ const es: Strings = {
   copyFailed: 'Error al copiar',
   pasteFailed: 'Error al pegar',
   clipboardNoImage: 'No hay ninguna imagen en el portapapeles',
+  fontPickerSearch: 'Buscar fuente…',
+  fontPickerBasic: 'Básicas',
+  fontPickerSystem: 'Fuentes del sistema',
+  fontPickerLoading: 'Cargando fuentes…',
+  fontPickerNoResults: 'Ninguna fuente coincide',
+  noBorder: 'Sin borde',
+  strokeWidthLabel: 'Grosor del borde',
+  textOutlineLabel: 'Grosor del contorno',
+  fillLabel: 'Relleno',
+  noFill: 'Sin relleno',
+  fillSameColor: 'Color actual',
 
   // Empty state
   emptyStateHint: 'Hacé click en',

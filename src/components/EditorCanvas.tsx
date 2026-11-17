@@ -185,7 +185,7 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
   const [textboxSession, setTextboxSession] = useState<{
     x: number; y: number; width: number; height: number
     color: string; sw: number; fontSize: number; fontFamily: string; fontStyle: string
-    outlineWidth: number; outlineColor: string; rotation: number
+    outlineWidth: number; outlineColor: string; rotation: number; fill?: string
     existingId?: string; initialText: string
   } | null>(null)
 
@@ -264,6 +264,7 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
     highlightOpacity,
     textOutlineWidth,
     textOutlineColor,
+    fillColor,
     addAnnotation,
     deleteAnnotation,
     nextNumberValue,
@@ -708,7 +709,7 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
     }
     if (activeTool === 'draw' && freehand) {
       if (freehand.length >= 4) {
-        addAnnotation(tabId, { id: crypto.randomUUID(), type: 'draw', color: activeColor, strokeWidth, points: freehand })
+        addAnnotation(tabId, { id: crypto.randomUUID(), type: 'draw', color: activeColor, strokeWidth: Math.max(1, strokeWidth), points: freehand })
       }
       setFreehand(null)
       return
@@ -718,9 +719,9 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
     const dist = Math.hypot(currentX - startX, currentY - startY)
     if (dist > 5) {
       if (activeTool === 'arrow') {
-        addAnnotation(tabId, { id: crypto.randomUUID(), type: 'arrow', color: activeColor, strokeWidth, x1: startX, y1: startY, x2: currentX, y2: currentY })
+        addAnnotation(tabId, { id: crypto.randomUUID(), type: 'arrow', color: activeColor, strokeWidth: Math.max(1, strokeWidth), x1: startX, y1: startY, x2: currentX, y2: currentY })
       } else if (activeTool === 'rect') {
-        addAnnotation(tabId, { id: crypto.randomUUID(), type: 'rect', color: activeColor, strokeWidth, x: Math.min(startX, currentX), y: Math.min(startY, currentY), width: Math.abs(currentX - startX), height: Math.abs(currentY - startY) })
+        addAnnotation(tabId, { id: crypto.randomUUID(), type: 'rect', color: activeColor, strokeWidth, fill: fillColor ?? undefined, x: Math.min(startX, currentX), y: Math.min(startY, currentY), width: Math.abs(currentX - startX), height: Math.abs(currentY - startY) })
       } else if (activeTool === 'blur' && image) {
         const x = Math.min(startX, currentX), y = Math.min(startY, currentY)
         const width = Math.abs(currentX - startX), height = Math.abs(currentY - startY)
@@ -729,12 +730,12 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
       } else if (activeTool === 'textbox') {
         const x = Math.min(startX, currentX), y = Math.min(startY, currentY)
         const width = Math.abs(currentX - startX), height = Math.abs(currentY - startY)
-        setTextboxSession({ x, y, width, height, color: activeColor, sw: strokeWidth, fontSize, fontFamily, fontStyle, outlineWidth: textOutlineWidth, outlineColor: textOutlineColor, rotation: 0, initialText: '' })
+        setTextboxSession({ x, y, width, height, color: activeColor, sw: strokeWidth, fontSize, fontFamily, fontStyle, outlineWidth: textOutlineWidth, outlineColor: textOutlineColor, rotation: 0, fill: fillColor ?? undefined, initialText: '' })
       } else if (activeTool === 'crop') {
         setCropRect({ x: Math.min(startX, currentX), y: Math.min(startY, currentY), width: Math.abs(currentX - startX), height: Math.abs(currentY - startY) })
       } else if (activeTool === 'shape') {
         addAnnotation(tabId, {
-          id: crypto.randomUUID(), type: 'shape', shapeKind, color: activeColor, strokeWidth,
+          id: crypto.randomUUID(), type: 'shape', shapeKind, color: activeColor, strokeWidth, fill: fillColor ?? undefined,
           x: Math.min(startX, currentX), y: Math.min(startY, currentY),
           width: Math.abs(currentX - startX), height: Math.abs(currentY - startY),
         })
@@ -789,6 +790,7 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
       color: ann.color, sw: ann.strokeWidth,
       fontSize: ann.fontSize, fontFamily: ann.fontFamily, fontStyle: ann.fontStyle,
       outlineWidth: ann.outlineWidth ?? 0, outlineColor: ann.outlineColor ?? '#000000', rotation: ann.rotation ?? 0,
+      fill: ann.fill,
       existingId: ann.id, initialText: ann.text,
     })
   }
@@ -808,7 +810,7 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
         useEditorStore.getState().updateAnnotation(tabIdRef.current, {
           id: session.existingId, type: 'textbox', color: session.color, strokeWidth: session.sw,
           fontSize: session.fontSize, fontFamily: session.fontFamily, fontStyle: session.fontStyle,
-          outlineWidth: session.outlineWidth, outlineColor: session.outlineColor, rotation: session.rotation,
+          outlineWidth: session.outlineWidth, outlineColor: session.outlineColor, rotation: session.rotation, fill: session.fill,
           x: session.x, y: session.y, width: session.width, height, text,
         })
       }
@@ -816,7 +818,7 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
       useEditorStore.getState().addAnnotation(tabIdRef.current, {
         id: crypto.randomUUID(), type: 'textbox', color: session.color, strokeWidth: session.sw,
         fontSize: session.fontSize, fontFamily: session.fontFamily, fontStyle: session.fontStyle,
-        outlineWidth: session.outlineWidth, outlineColor: session.outlineColor, rotation: session.rotation,
+        outlineWidth: session.outlineWidth, outlineColor: session.outlineColor, rotation: session.rotation, fill: session.fill,
         x: session.x, y: session.y, width: session.width, height, text,
       })
     }
@@ -983,6 +985,22 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
     return ann
   }
 
+  // Near-transparent fill keeps the interior of unfilled shapes clickable.
+  const NO_FILL = 'rgba(0,0,0,0.001)'
+
+  // Selection is shown as a cyan glow so the element keeps its real color and
+  // stroke width while selected (changes from the sidebar stay visible).
+  const selGlow = (id: string) => isSel(id)
+    ? { shadowColor: '#4fc3f7', shadowBlur: 12, shadowOpacity: 1, shadowEnabled: true }
+    : {}
+
+  // Stroke props for rect/shape: a borderless, unfilled element would be invisible
+  // while selected, so draw a thin dashed outline in that case.
+  const strokeProps = (ann: { id: string; color: string; strokeWidth: number; fill?: string }) =>
+    isSel(ann.id) && ann.strokeWidth === 0 && !ann.fill
+      ? { stroke: '#4fc3f7', strokeWidth: 1, dash: [4, 3] }
+      : { stroke: ann.color, strokeWidth: ann.strokeWidth }
+
   const renderArrow = (ann: ArrowAnnotation) => {
     const a = liveAnn(ann) as ArrowAnnotation
     const { dx, dy } = pd(ann.id)
@@ -990,9 +1008,10 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
       <Arrow
         key={ann.id} id={ann.id}
         points={[a.x1 + dx, a.y1 + dy, a.x2 + dx, a.y2 + dy]}
-        stroke={isSel(ann.id) ? '#4fc3f7' : ann.color}
-        strokeWidth={isSel(ann.id) ? ann.strokeWidth + 1.5 : ann.strokeWidth}
-        fill={isSel(ann.id) ? '#4fc3f7' : ann.color}
+        stroke={ann.color}
+        strokeWidth={ann.strokeWidth}
+        fill={ann.color}
+        {...selGlow(ann.id)}
         pointerLength={Math.max(10, ann.strokeWidth * 3)}
         pointerWidth={Math.max(8, ann.strokeWidth * 2.5)}
         hitStrokeWidth={Math.max(20, ann.strokeWidth * 4)}
@@ -1012,9 +1031,9 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
         offsetX={a.width / 2} offsetY={a.height / 2}
         rotation={a.rotation ?? 0}
         width={a.width} height={a.height}
-        stroke={isSel(ann.id) ? '#4fc3f7' : ann.color}
-        strokeWidth={isSel(ann.id) ? ann.strokeWidth + 1.5 : ann.strokeWidth}
-        fill="rgba(0,0,0,0.001)"
+        {...strokeProps(ann)}
+        fill={ann.fill ?? NO_FILL}
+        {...selGlow(ann.id)}
         onClick={() => { if (activeTool === 'select') setSelectedId(ann.id) }}
         onMouseDown={(e) => { if (activeTool === 'select') startAnnDrag(e, ann) }}
       />
@@ -1061,8 +1080,9 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
       <Line
         key={ann.id} id={ann.id}
         points={points}
-        stroke={isSel(ann.id) ? '#4fc3f7' : ann.color}
-        strokeWidth={isSel(ann.id) ? ann.strokeWidth + 1.5 : ann.strokeWidth}
+        stroke={ann.color}
+        strokeWidth={ann.strokeWidth}
+        {...selGlow(ann.id)}
         lineCap="round" lineJoin="round" tension={0.35}
         hitStrokeWidth={Math.max(16, ann.strokeWidth * 3)}
         onClick={() => { if (activeTool === 'select') setSelectedId(ann.id) }}
@@ -1152,10 +1172,15 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
       >
         <Rect
           x={0} y={0} width={a.width} height={a.height}
-          stroke={isSel(ann.id) ? '#4fc3f7' : ann.color}
-          strokeWidth={isSel(ann.id) ? ann.strokeWidth + 1.5 : ann.strokeWidth}
-          fill="rgba(0,0,0,0.001)"
+          stroke={ann.color}
+          strokeWidth={ann.strokeWidth}
+          fill={ann.fill ?? NO_FILL}
+          {...selGlow(ann.id)}
         />
+        {/* A borderless, unfilled box would be invisible while selected: show its bounds. */}
+        {isSel(ann.id) && ann.strokeWidth === 0 && (
+          <Rect x={0} y={0} width={a.width} height={a.height} stroke="#4fc3f7" strokeWidth={1} dash={[4, 3]} listening={false} />
+        )}
         {ann.text && (
           <Text
             x={pad} y={pad}
@@ -1183,8 +1208,9 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
     const a = liveAnn(ann) as ShapeAnnotation
     const { dx, dy } = pd(ann.id)
     const x = a.x + dx, y = a.y + dy
-    const stroke = isSel(ann.id) ? '#4fc3f7' : ann.color
-    const sw = isSel(ann.id) ? ann.strokeWidth + 1.5 : ann.strokeWidth
+    const { stroke, strokeWidth: sw, dash } = strokeProps(ann) as { stroke: string; strokeWidth: number; dash?: number[] }
+    const fill = ann.fill ?? NO_FILL
+    const glow = selGlow(ann.id)
     const onClick = () => { if (activeTool === 'select') setSelectedId(ann.id) }
     const onMouseDown = (e: KonvaEventObject<MouseEvent>) => { if (activeTool === 'select') startAnnDrag(e, ann) }
 
@@ -1196,7 +1222,7 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
           rotation={a.rotation ?? 0}
           width={a.width} height={a.height}
           cornerRadius={Math.min(a.width, a.height) * 0.18}
-          stroke={stroke} strokeWidth={sw} fill="rgba(0,0,0,0.001)"
+          stroke={stroke} strokeWidth={sw} dash={dash} fill={fill} {...glow}
           onClick={onClick} onMouseDown={onMouseDown}
         />
       )
@@ -1206,7 +1232,7 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
         <Ellipse key={ann.id} id={ann.id} x={x + a.width / 2} y={y + a.height / 2}
           rotation={a.rotation ?? 0}
           radiusX={a.width / 2} radiusY={a.height / 2}
-          stroke={stroke} strokeWidth={sw} fill="rgba(0,0,0,0.001)"
+          stroke={stroke} strokeWidth={sw} dash={dash} fill={fill} {...glow}
           onClick={onClick} onMouseDown={onMouseDown}
         />
       )
@@ -1237,7 +1263,7 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
             ctx.closePath()
             ctx.fillStrokeShape(shape)
           }}
-          stroke={stroke} strokeWidth={sw} fill="rgba(0,0,0,0.001)"
+          stroke={stroke} strokeWidth={sw} dash={dash} fill={fill} {...glow}
           onClick={onClick} onMouseDown={onMouseDown}
         />
       )
@@ -1256,14 +1282,14 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
           <Star
             numPoints={ann.shapeKind === 'star5' ? 5 : 6}
             innerRadius={SHAPE_NOMINAL_RADIUS * 0.5} outerRadius={SHAPE_NOMINAL_RADIUS}
-            stroke={stroke} strokeWidth={sw} strokeScaleEnabled={false}
-            fill="rgba(0,0,0,0.001)"
+            stroke={stroke} strokeWidth={sw} dash={dash} strokeScaleEnabled={false}
+            fill={fill} {...glow}
           />
         ) : (
           <RegularPolygon
             sides={SHAPE_SIDES[ann.shapeKind] ?? 3} radius={SHAPE_NOMINAL_RADIUS}
-            stroke={stroke} strokeWidth={sw} strokeScaleEnabled={false}
-            fill="rgba(0,0,0,0.001)"
+            stroke={stroke} strokeWidth={sw} dash={dash} strokeScaleEnabled={false}
+            fill={fill} {...glow}
           />
         )}
       </Group>
@@ -1432,7 +1458,7 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
   const renderDrawing = () => {
     if (freehand) {
       return (
-        <Line points={freehand} stroke={activeColor} strokeWidth={strokeWidth}
+        <Line points={freehand} stroke={activeColor} strokeWidth={Math.max(1, strokeWidth)}
           lineCap="round" lineJoin="round" tension={0.35} opacity={0.85} listening={false}
         />
       )
@@ -1450,7 +1476,7 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
     }
     if (activeTool === 'arrow') {
       return (
-        <Arrow points={[startX, startY, currentX, currentY]} stroke={activeColor} strokeWidth={strokeWidth}
+        <Arrow points={[startX, startY, currentX, currentY]} stroke={activeColor} strokeWidth={Math.max(1, strokeWidth)}
           fill={activeColor} pointerLength={Math.max(10, strokeWidth * 3)}
           pointerWidth={Math.max(8, strokeWidth * 2.5)} opacity={0.75} listening={false}
         />
@@ -1460,7 +1486,7 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
       return (
         <Rect x={Math.min(startX, currentX)} y={Math.min(startY, currentY)}
           width={Math.abs(currentX - startX)} height={Math.abs(currentY - startY)}
-          stroke={activeColor} strokeWidth={strokeWidth} fill="transparent" dash={[6, 3]} opacity={0.75} listening={false}
+          stroke={activeColor} strokeWidth={Math.max(1, strokeWidth)} fill={fillColor ?? 'transparent'} dash={[6, 3]} opacity={0.75} listening={false}
         />
       )
     }
@@ -1476,7 +1502,7 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
       return (
         <Rect x={Math.min(startX, currentX)} y={Math.min(startY, currentY)}
           width={Math.abs(currentX - startX)} height={Math.abs(currentY - startY)}
-          stroke={activeColor} strokeWidth={strokeWidth} fill="transparent" dash={[6, 3]} opacity={0.75} listening={false}
+          stroke={activeColor} strokeWidth={Math.max(1, strokeWidth)} fill={fillColor ?? 'transparent'} dash={[6, 3]} opacity={0.75} listening={false}
         />
       )
     }
@@ -1619,8 +1645,8 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
             fontStyle: textboxSession.fontStyle.includes('italic') ? 'italic' : 'normal',
             color: textboxSession.color,
             WebkitTextStroke: textboxSession.outlineWidth > 0 ? `${textboxSession.outlineWidth}px ${textboxSession.outlineColor}` : undefined,
-            background: 'rgba(0,0,0,0.18)',
-            border: `1.5px solid ${textboxSession.color}`,
+            background: textboxSession.fill ?? 'rgba(0,0,0,0.18)',
+            border: textboxSession.sw > 0 ? `1.5px solid ${textboxSession.color}` : '1.5px dashed rgba(255,255,255,0.4)',
             borderRadius: 3,
             outline: 'none',
             padding: '4px 6px',

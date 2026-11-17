@@ -35,6 +35,8 @@ export interface RectAnnotation {
   type: 'rect'
   color: string
   strokeWidth: number
+  /** Fill color; undefined = no fill (transparent interior). */
+  fill?: string
   rotation?: number
   x: number
   y: number
@@ -82,6 +84,8 @@ export interface TextBoxAnnotation {
   type: 'textbox'
   color: string
   strokeWidth: number
+  /** Fill color; undefined = no fill (transparent interior). */
+  fill?: string
   fontSize: number
   fontFamily: string
   fontStyle: string
@@ -120,6 +124,8 @@ export interface ShapeAnnotation {
   shapeKind: ShapeKind
   color: string
   strokeWidth: number
+  /** Fill color; undefined = no fill (transparent interior). */
+  fill?: string
   rotation?: number
   x: number
   y: number

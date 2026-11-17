@@ -65,6 +65,8 @@ interface EditorStore {
   highlightOpacity: number
   textOutlineWidth: number
   textOutlineColor: string
+  /** Fill for new rect/shape/textbox; null = no fill. */
+  fillColor: string | null
 
   addTab: (screenshot: ScreenshotData, captureType: Tab['captureType']) => string
   closeTab: (id: string) => void
@@ -85,6 +87,7 @@ interface EditorStore {
   setHighlightOpacity: (o: number) => void
   setTextOutlineWidth: (w: number) => void
   setTextOutlineColor: (c: string) => void
+  setFillColor: (c: string | null) => void
 
   addAnnotation: (tabId: string, annotation: Annotation) => void
   updateAnnotation: (tabId: string, annotation: Annotation) => void
@@ -116,6 +119,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   highlightOpacity: 0.4,
   textOutlineWidth: 0,
   textOutlineColor: '#000000',
+  fillColor: null,
 
   addTab: (screenshot, captureType) => {
     const id = crypto.randomUUID()
@@ -166,6 +170,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   setHighlightOpacity: (o) => set({ highlightOpacity: o }),
   setTextOutlineWidth: (w) => set({ textOutlineWidth: w }),
   setTextOutlineColor: (c) => set({ textOutlineColor: c }),
+  setFillColor: (c) => set({ fillColor: c }),
 
   addAnnotation: (tabId, annotation) => {
     set((state) => ({

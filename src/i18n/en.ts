@@ -20,6 +20,17 @@ export interface Strings {
   copyFailed: string
   pasteFailed: string
   clipboardNoImage: string
+  fontPickerSearch: string
+  fontPickerBasic: string
+  fontPickerSystem: string
+  fontPickerLoading: string
+  fontPickerNoResults: string
+  noBorder: string
+  strokeWidthLabel: string
+  textOutlineLabel: string
+  fillLabel: string
+  noFill: string
+  fillSameColor: string
 
   // Empty state
   emptyStateHint: string
@@ -130,6 +141,17 @@ const en: Strings = {
   copyFailed: 'Copy failed',
   pasteFailed: 'Paste failed',
   clipboardNoImage: 'No image in the clipboard',
+  fontPickerSearch: 'Search fonts…',
+  fontPickerBasic: 'Basic',
+  fontPickerSystem: 'System fonts',
+  fontPickerLoading: 'Loading fonts…',
+  fontPickerNoResults: 'No fonts match',
+  noBorder: 'No border',
+  strokeWidthLabel: 'Stroke width',
+  textOutlineLabel: 'Outline width',
+  fillLabel: 'Fill',
+  noFill: 'No fill',
+  fillSameColor: 'Current color',
 
   emptyStateHint: 'Click',
   emptyStateAction: 'Capture Screen',
