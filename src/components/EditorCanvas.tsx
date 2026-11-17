@@ -1778,8 +1778,9 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
 
       {image && (
         <div style={{
-          position: 'absolute', bottom: 12, right: 12, background: 'rgba(0,0,0,0.55)',
-          color: userZoom !== 1 ? '#9b7eff' : '#6b6b7a', fontSize: 11,
+          position: 'absolute', bottom: 12, right: 12, background: 'var(--bg-surface)',
+          border: '1px solid var(--border)',
+          color: userZoom !== 1 ? 'var(--accent-hover)' : 'var(--text-muted)', fontSize: 11,
           padding: '3px 8px', borderRadius: 4, pointerEvents: 'none', userSelect: 'none', transition: 'color 0.15s',
         }}>
           {Math.round(userZoom * 100)}%

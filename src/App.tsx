@@ -14,6 +14,7 @@ import {
   loadWatermarkImage, renderStamp, stampCenter,
 } from './lib/watermark'
 import { useCapture } from './hooks/useCapture'
+import { useTheme } from './hooks/useTheme'
 import { useEditorStore } from './store/editorStore'
 import { useLanguage } from './context/LanguageContext'
 import './App.css'
@@ -21,6 +22,7 @@ import './App.css'
 function App() {
   const { t } = useLanguage()
   const { captureFullscreen, captureRegion, saveToFile, copyToClipboard } = useCapture(t)
+  useTheme()
   const { tabs, activeTabId, isCapturing, isSaving, statusMessage, addTab, setStatus } = useEditorStore()
   const activeTab = tabs.find((tab) => tab.id === activeTabId) ?? null
   const stageRef = useRef<Konva.Stage>(null)

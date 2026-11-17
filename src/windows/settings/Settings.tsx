@@ -3,10 +3,12 @@ import { invoke } from '@tauri-apps/api/core'
 import { useLanguage } from '../../context/LanguageContext'
 import {
   useSettingsStore, EXPORT_FORMATS,
-  type ExportFormat, type MonitorSelection, type ToolbarStyle,
+  type ExportFormat, type MonitorSelection,
 } from '../../store/settingsStore'
 import type { Language } from '../../i18n'
 import { WatermarkSettings } from './WatermarkSettings'
+import { AppearanceSettings } from './AppearanceSettings'
+import { useTheme } from '../../hooks/useTheme'
 import './settings.css'
 
 interface MonitorInfo {
@@ -18,13 +20,14 @@ interface MonitorInfo {
   scale: number
 }
 
-type TabId = 'general' | 'export' | 'watermark' | 'shortcuts' | 'about'
+type TabId = 'general' | 'appearance' | 'export' | 'watermark' | 'shortcuts' | 'about'
 
 const TAB_STORAGE_KEY = 'kakera-snap-settings-tab'
-const TAB_IDS: TabId[] = ['general', 'export', 'watermark', 'shortcuts', 'about']
+const TAB_IDS: TabId[] = ['general', 'appearance', 'export', 'watermark', 'shortcuts', 'about']
 
 const TAB_ICONS: Record<TabId, React.ReactNode> = {
   general: <><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></>,
+  appearance: <><path d="M12 3a9 9 0 1 0 0 18c1 0 1.6-.8 1.6-1.7 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-.9.8-1.7 1.7-1.7H16a5 5 0 0 0 5-5c0-4-4-7.2-9-7.2z"/><circle cx="7.5" cy="11" r="1.2"/><circle cx="10.5" cy="7" r="1.2"/><circle cx="15.5" cy="7.5" r="1.2"/></>,
   export: <><path d="M12 3v12"/><polyline points="7,10 12,15 17,10"/><path d="M5 21h14"/></>,
   watermark: <><path d="M12 3c3.5 4.2 6 7.4 6 10.5a6 6 0 0 1-12 0C6 10.4 8.5 7.2 12 3z"/></>,
   shortcuts: <><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></>,
@@ -126,12 +129,12 @@ function MonitorCard({ selected, onSelect, title, subtitle, badge, icon }: {
 
 export function Settings() {
   const { t, lang, setLang, availableLanguages } = useLanguage()
+  useTheme()
   const {
     monitorSelection, setMonitorSelection,
     hideOnCapture, setHideOnCapture,
     focusAfterCapture, setFocusAfterCapture,
     exportFormat, setExportFormat, jpegQuality, setJpegQuality,
-    toolbarStyle, setToolbarStyle,
   } = useSettingsStore()
   const [monitors, setMonitors] = useState<MonitorInfo[]>([])
   const [tab, setTab] = useState<TabId>(readSavedTab)
@@ -155,6 +158,7 @@ export function Settings() {
 
   const tabLabels: Record<TabId, string> = {
     general: t.settingsTabGeneral,
+    appearance: t.settingsAppearanceSection,
     export: t.settingsExportSection,
     watermark: t.settingsWatermarkSection,
     shortcuts: t.settingsShortcutsSection,
@@ -269,20 +273,6 @@ export function Settings() {
             </section>
 
             <section className="settings-section">
-              <h2 className="section-title">{t.settingsAppearanceSection}</h2>
-              <div className="field">
-                <label className="field-label">{t.settingsToolbarStyle}</label>
-                <div className="wm-segmented">
-                  {([['text', t.toolbarStyleText], ['icons', t.toolbarStyleIcons], ['both', t.toolbarStyleBoth]] as [ToolbarStyle, string][]).map(([id, label]) => (
-                    <button key={id} className={toolbarStyle === id ? 'active' : ''} onClick={() => setToolbarStyle(id)}>
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </section>
-
-            <section className="settings-section">
               <h2 className="section-title">{t.settingsLanguageSection}</h2>
               <div className="lang-options">
                 {(Object.entries(availableLanguages) as [Language, string][]).map(([code, name]) => (
@@ -298,6 +288,8 @@ export function Settings() {
             </section>
           </>
         )}
+
+        {tab === 'appearance' && <AppearanceSettings />}
 
         {tab === 'export' && (
           <section className="settings-section">

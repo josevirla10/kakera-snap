@@ -93,6 +93,24 @@ export interface Strings {
   toolbarStyleBoth: string
   settingsMonitorAllShort: string
   settingsMonitorAllHint: string
+  settingsThemeLabel: string
+  themeSystem: string
+  themeSystemHint: string
+  themeCustomLabel: string
+  themeCustomHint: string
+  themeNewFromCurrent: string
+  themeDuplicate: string
+  themeCopySuffix: string
+  themeDelete: string
+  themeNamePlaceholder: string
+  themeColorBgBase: string
+  themeColorBgSurface: string
+  themeColorBgElevated: string
+  themeColorBorder: string
+  themeColorTextPrimary: string
+  themeColorTextMuted: string
+  themeColorAccent: string
+  themeColorOnAccent: string
 
   // Empty state
   emptyStateHint: string
@@ -283,6 +301,24 @@ const en: Strings = {
   toolbarStyleBoth: 'Icon + text',
   settingsMonitorAllShort: 'All monitors',
   settingsMonitorAllHint: 'One tab each',
+  settingsThemeLabel: 'Theme',
+  themeSystem: 'System',
+  themeSystemHint: 'Follows the Windows light/dark mode',
+  themeCustomLabel: 'Custom themes',
+  themeCustomHint: 'Starts from the theme in use; changes apply live',
+  themeNewFromCurrent: 'New theme from the current one',
+  themeDuplicate: 'Duplicate',
+  themeCopySuffix: 'copy',
+  themeDelete: 'Delete',
+  themeNamePlaceholder: 'Theme name',
+  themeColorBgBase: 'Background',
+  themeColorBgSurface: 'Panels',
+  themeColorBgElevated: 'Buttons & fields',
+  themeColorBorder: 'Borders',
+  themeColorTextPrimary: 'Text',
+  themeColorTextMuted: 'Secondary text',
+  themeColorAccent: 'Accent',
+  themeColorOnAccent: 'Text on accent',
 
   emptyStateHint: 'Click',
   emptyStateAction: 'Capture Screen',

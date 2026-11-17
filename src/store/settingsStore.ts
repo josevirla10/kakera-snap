@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { DEFAULT_WATERMARK, type WatermarkConfig } from '../lib/watermark'
+import { DEFAULT_THEME_CHOICE, type Theme, type ThemeChoice } from '../lib/themes'
 
 /** File formats the Save dialog offers (encoded in Rust by `save_screenshot`). */
 export const EXPORT_FORMATS = ['png', 'jpg', 'webp', 'bmp', 'tiff', 'gif'] as const
@@ -25,6 +26,8 @@ interface SettingsStore {
   exportFormat: ExportFormat
   jpegQuality: number
   toolbarStyle: ToolbarStyle
+  theme: ThemeChoice
+  customThemes: Theme[]
   setMonitorSelection: (sel: MonitorSelection) => void
   setHideOnCapture: (hide: boolean) => void
   setFocusAfterCapture: (focus: boolean) => void
@@ -32,6 +35,10 @@ interface SettingsStore {
   setExportFormat: (f: ExportFormat) => void
   setJpegQuality: (q: number) => void
   setToolbarStyle: (s: ToolbarStyle) => void
+  setTheme: (t: ThemeChoice) => void
+  /** Adds or replaces a custom theme (matched by id). */
+  saveCustomTheme: (t: Theme) => void
+  deleteCustomTheme: (id: string) => void
 }
 
 const STORAGE_KEY = 'kakera-snap-settings'
@@ -46,6 +53,8 @@ export const useSettingsStore = create<SettingsStore>()(
       exportFormat: 'png',
       jpegQuality: 92,
       toolbarStyle: 'text',
+      theme: DEFAULT_THEME_CHOICE,
+      customThemes: [],
       setMonitorSelection: (sel) => set({ monitorSelection: sel }),
       setHideOnCapture: (hide) => set({ hideOnCapture: hide }),
       setFocusAfterCapture: (focus) => set({ focusAfterCapture: focus }),
@@ -53,6 +62,17 @@ export const useSettingsStore = create<SettingsStore>()(
       setExportFormat: (f) => set({ exportFormat: f }),
       setJpegQuality: (q) => set({ jpegQuality: q }),
       setToolbarStyle: (st) => set({ toolbarStyle: st }),
+      setTheme: (theme) => set({ theme }),
+      saveCustomTheme: (theme) => set((s) => ({
+        customThemes: s.customThemes.some((c) => c.id === theme.id)
+          ? s.customThemes.map((c) => (c.id === theme.id ? theme : c))
+          : [...s.customThemes, theme],
+      })),
+      // Deleting the active theme falls back to the default one.
+      deleteCustomTheme: (id) => set((s) => ({
+        customThemes: s.customThemes.filter((c) => c.id !== id),
+        theme: s.theme === id ? DEFAULT_THEME_CHOICE : s.theme,
+      })),
     }),
     {
       name: STORAGE_KEY,
