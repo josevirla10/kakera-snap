@@ -9,6 +9,8 @@ import { WindowPickerModal } from './components/WindowPickerModal'
 import { NewCanvasModal } from './components/NewCanvasModal'
 import { FiltersModal } from './components/FiltersModal'
 import { HistoryModal } from './components/HistoryModal'
+import { ResizeModal } from './components/ResizeModal'
+import { BeautifyModal } from './components/BeautifyModal'
 import { open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialog'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { registerHotkeys, formatAccelerator } from './lib/hotkeys'
@@ -38,6 +40,8 @@ function App() {
   const [showNewCanvas, setShowNewCanvas] = useState(false)
   const [showFilters, setShowFilters] = useState(false)
   const [showHistory, setShowHistory] = useState(false)
+  const [showResize, setShowResize] = useState(false)
+  const [showBeautify, setShowBeautify] = useState(false)
 
   const flashStatus = (msg: string, ms = 2000) => {
     setStatus(msg)
@@ -291,6 +295,8 @@ function App() {
           onPaste: handlePaste,
           imageMenu: [
             { label: t.effects, onClick: () => setShowFilters(true) },
+            { label: t.resizeTitle, onClick: () => setShowResize(true) },
+            { label: t.beautifyTitle, onClick: () => setShowBeautify(true) },
             { label: t.insertWatermark, onClick: handleInsertWatermark },
           ],
         }}
@@ -338,6 +344,10 @@ function App() {
       )}
 
       {showHistory && <HistoryModal onClose={() => setShowHistory(false)} />}
+
+      {showResize && activeTab && <ResizeModal tabId={activeTab.id} onClose={() => setShowResize(false)} />}
+
+      {showBeautify && activeTab && <BeautifyModal tabId={activeTab.id} onClose={() => setShowBeautify(false)} />}
 
       {showFilters && activeTab && (
         <FiltersModal tabId={activeTab.id} onClose={() => setShowFilters(false)} />

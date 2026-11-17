@@ -110,9 +110,11 @@ export function ToolsSidebar() {
   const {
     activeTool, activeColor, strokeWidth, fontSize, fontFamily, fontStyle,
     shapeKind, highlightOpacity, textOutlineWidth, textOutlineColor, fillColor,
+    spotlightShape, spotlightOpacity, magnifyZoom,
     selectedId, activeTabId, tabs,
     setActiveTool, setActiveColor, setStrokeWidth, setFontSize, setFontFamily, setFontStyle,
     setShapeKind, setHighlightOpacity, setTextOutlineWidth, setTextOutlineColor, setFillColor,
+    setSpotlightShape, setSpotlightOpacity, setMagnifyZoom,
     updateAnnotation,
   } = useEditorStore()
 
@@ -143,6 +145,39 @@ export function ToolsSidebar() {
   const selectedAnn = selectedId ? activeTab?.annotations.find(a => a.id === selectedId) : null
   const selectedHasStroke = selectedAnn && 'strokeWidth' in selectedAnn
   const selectedIsHighlight = selectedAnn?.type === 'highlight'
+  const selectedArrow = selectedAnn?.type === 'arrow' ? selectedAnn : null
+  const selectedSpotlight = selectedAnn?.type === 'spotlight' ? selectedAnn : null
+  const selectedMagnify = selectedAnn?.type === 'magnify' ? selectedAnn : null
+
+  const setArrowHead = (head: 'none' | 'end' | 'both') => {
+    if (selectedArrow && activeTabId) updateAnnotation(activeTabId, { ...selectedArrow, head })
+  }
+
+  /** Bends a straight arrow (midpoint pushed sideways) or straightens a curved one. */
+  const toggleCurve = () => {
+    if (!selectedArrow || !activeTabId) return
+    const a = selectedArrow
+    if (a.cx !== undefined) {
+      const { cx: _cx, cy: _cy, ...straight } = a
+      updateAnnotation(activeTabId, straight)
+      return
+    }
+    const len = Math.max(1, Math.hypot(a.x2 - a.x1, a.y2 - a.y1))
+    const nx = -(a.y2 - a.y1) / len, ny = (a.x2 - a.x1) / len
+    updateAnnotation(activeTabId, { ...a, cx: (a.x1 + a.x2) / 2 + nx * len * 0.2, cy: (a.y1 + a.y2) / 2 + ny * len * 0.2 })
+  }
+
+  const handleSpotlight = (patch: { shape?: 'rect' | 'ellipse'; opacity?: number }) => {
+    if (patch.shape) setSpotlightShape(patch.shape)
+    if (patch.opacity !== undefined) setSpotlightOpacity(patch.opacity)
+    if (selectedSpotlight && activeTabId) updateAnnotation(activeTabId, { ...selectedSpotlight, ...patch })
+  }
+
+  /** Changing the zoom keeps the lens size and shrinks/grows the magnified spot. */
+  const handleMagnifyZoom = (zoom: number) => {
+    setMagnifyZoom(zoom)
+    if (selectedMagnify && activeTabId) updateAnnotation(activeTabId, { ...selectedMagnify, zoom })
+  }
   const selectedHasFontSize = selectedAnn && 'fontSize' in selectedAnn
   const selectedHasColor = selectedAnn && 'color' in selectedAnn
   const selectedHasFill = selectedAnn?.type === 'rect' || selectedAnn?.type === 'shape' || selectedAnn?.type === 'textbox'
@@ -277,6 +312,18 @@ export function ToolsSidebar() {
           </svg>
         </ToolButton>
 
+        <ToolButton tool="line" active={activeTool === 'line'} onClick={() => setActiveTool('line')} title={t.toolLine}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+            <line x1="5" y1="19" x2="19" y2="5"/>
+          </svg>
+        </ToolButton>
+
+        <ToolButton tool="curve" active={activeTool === 'curve'} onClick={() => setActiveTool('curve')} title={t.toolCurve}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M4 19C6 9 12 5 19 6"/><polyline points="14,3 19,6 16,11"/>
+          </svg>
+        </ToolButton>
+
         <ToolButton tool="rect" active={activeTool === 'rect'} onClick={() => setActiveTool('rect')} title={`${t.toolRect} (R)`}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
             <rect x="4" y="6" width="16" height="12" rx="1"/>
@@ -313,6 +360,19 @@ export function ToolsSidebar() {
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
             <path d="m9 11-6 6v3h9l3-3"/>
             <path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/>
+          </svg>
+        </ToolButton>
+
+        <ToolButton tool="spotlight" active={activeTool === 'spotlight'} onClick={() => setActiveTool('spotlight')} title={t.toolSpotlight}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75">
+            <rect x="2.5" y="4" width="19" height="16" rx="2" fill="currentColor" fillOpacity="0.25"/>
+            <ellipse cx="12" cy="12" rx="5" ry="4" fill="var(--bg-surface)"/>
+          </svg>
+        </ToolButton>
+
+        <ToolButton tool="magnify" active={activeTool === 'magnify'} onClick={() => setActiveTool('magnify')} title={t.toolMagnify}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round">
+            <circle cx="6" cy="17" r="2.5"/><circle cx="15" cy="9" r="6"/><path d="M8 15.3l2.7-2.6"/><path d="M13 9h4M15 7v4"/>
           </svg>
         </ToolButton>
 
@@ -376,7 +436,7 @@ export function ToolsSidebar() {
       <div className="sidebar-divider"/>
 
       {/* Stroke width (arrow + rect) */}
-      {(activeTool === 'arrow' || activeTool === 'rect' || activeTool === 'textbox' || activeTool === 'draw' || activeTool === 'shape' || selectedHasStroke) && (
+      {(activeTool === 'arrow' || activeTool === 'line' || activeTool === 'curve' || activeTool === 'magnify' || activeTool === 'rect' || activeTool === 'textbox' || activeTool === 'draw' || activeTool === 'shape' || selectedHasStroke) && (
         <>
           <div className="sidebar-section sidebar-strokes">
             {(borderOptional ? [0, ...STROKE_WIDTHS] : STROKE_WIDTHS).map((w) => (
@@ -399,6 +459,89 @@ export function ToolsSidebar() {
               onChange={handleStrokeWidth}
               title={t.strokeWidthLabel}
             />
+          </div>
+          <div className="sidebar-divider"/>
+        </>
+      )}
+
+      {/* Arrowheads + curve (arrows and lines) */}
+      {selectedArrow && (
+        <>
+          <div className="sidebar-section sidebar-strokes">
+            {(['none', 'end', 'both'] as const).map((h) => (
+              <button
+                key={h}
+                className={`stroke-btn${(selectedArrow.head ?? 'end') === h ? ' stroke-active' : ''}`}
+                onClick={() => setArrowHead(h)}
+                title={h === 'none' ? t.arrowHeadNone : h === 'end' ? t.arrowHeadEnd : t.arrowHeadBoth}
+              >
+                <svg viewBox="0 0 24 12" width="22" height="11" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <line x1="3" y1="6" x2="21" y2="6"/>
+                  {h !== 'none' && <polyline points="16,2 21,6 16,10"/>}
+                  {h === 'both' && <polyline points="8,2 3,6 8,10"/>}
+                </svg>
+              </button>
+            ))}
+            <button
+              className={`stroke-btn${selectedArrow.cx !== undefined ? ' stroke-active' : ''}`}
+              onClick={toggleCurve}
+              title={t.arrowCurve}
+            >
+              <svg viewBox="0 0 24 12" width="22" height="11" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                <path d="M3 10C8 1 16 1 21 10"/>
+              </svg>
+            </button>
+          </div>
+          <div className="sidebar-divider"/>
+        </>
+      )}
+
+      {/* Spotlight: shape + dimming */}
+      {(activeTool === 'spotlight' || selectedSpotlight) && (
+        <>
+          <div className="sidebar-section sidebar-strokes">
+            {(['ellipse', 'rect'] as const).map((sh) => (
+              <button
+                key={sh}
+                className={`stroke-btn${(selectedSpotlight ? selectedSpotlight.shape : spotlightShape) === sh ? ' stroke-active' : ''}`}
+                onClick={() => handleSpotlight({ shape: sh })}
+                title={sh === 'ellipse' ? t.spotlightEllipse : t.spotlightRect}
+              >
+                <svg viewBox="0 0 24 16" width="20" height="13" fill="none" stroke="currentColor" strokeWidth="2">
+                  {sh === 'ellipse' ? <ellipse cx="12" cy="8" rx="9" ry="6"/> : <rect x="3" y="2" width="18" height="12" rx="1"/>}
+                </svg>
+              </button>
+            ))}
+          </div>
+          <div className="sidebar-section">
+            <input
+              type="range" min={0.2} max={0.9} step={0.05}
+              value={selectedSpotlight ? selectedSpotlight.opacity : spotlightOpacity}
+              onChange={(e) => handleSpotlight({ opacity: Number(e.target.value) })}
+              className="opacity-slider" title={t.spotlightDim}
+            />
+            <span className="text-size-val">
+              {Math.round((selectedSpotlight ? selectedSpotlight.opacity : spotlightOpacity) * 100)}%
+            </span>
+          </div>
+          <div className="sidebar-divider"/>
+        </>
+      )}
+
+      {/* Magnifier zoom */}
+      {(activeTool === 'magnify' || selectedMagnify) && (
+        <>
+          <div className="sidebar-section sidebar-strokes">
+            {[1.5, 2, 3, 4].map((z) => (
+              <button
+                key={z}
+                className={`stroke-btn${Math.abs((selectedMagnify ? selectedMagnify.zoom : magnifyZoom) - z) < 0.05 ? ' stroke-active' : ''}`}
+                onClick={() => handleMagnifyZoom(z)}
+                title={`${t.magnifyZoom} ${z}×`}
+              >
+                <span style={{ fontSize: 11 }}>{z}×</span>
+              </button>
+            ))}
           </div>
           <div className="sidebar-divider"/>
         </>
@@ -610,6 +753,15 @@ export function ToolsSidebar() {
             <path d="M3 12a9 9 0 0 1 9-9" stroke="orange"/>
           </svg>
         </label>
+        <button
+          className={`color-custom eyedropper-btn${activeTool === 'eyedropper' ? ' active' : ''}`}
+          onClick={() => setActiveTool('eyedropper')}
+          title={t.toolEyedropper}
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" width="16" height="16">
+            <path d="M15 4.5l4.5 4.5M13.5 6l4.5 4.5-9 9H4.5V15z"/><path d="M17 2.5a2.1 2.1 0 0 1 3 3L18 7.5l-3-3z"/>
+          </svg>
+        </button>
       </div>
     </aside>
   )

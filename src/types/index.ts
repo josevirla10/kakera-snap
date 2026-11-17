@@ -5,7 +5,7 @@ export interface ScreenshotData {
   capturedAt: Date
 }
 
-export type ToolType = 'move' | 'select' | 'crop' | 'arrow' | 'rect' | 'shape' | 'highlight' | 'draw' | 'text' | 'textbox' | 'number' | 'stamp' | 'blur' | 'zoom'
+export type ToolType = 'move' | 'select' | 'crop' | 'arrow' | 'rect' | 'shape' | 'highlight' | 'draw' | 'text' | 'textbox' | 'number' | 'stamp' | 'blur' | 'zoom' | 'line' | 'curve' | 'spotlight' | 'magnify' | 'eyedropper'
 
 export type ShapeKind =
   | 'roundedRect'
@@ -28,6 +28,11 @@ export interface ArrowAnnotation {
   y1: number
   x2: number
   y2: number
+  /** Arrowheads: at the end (default), at both ends, or none (a plain line). */
+  head?: 'end' | 'both' | 'none'
+  /** Curve: a point the line passes through (absent = straight). */
+  cx?: number
+  cy?: number
 }
 
 export interface RectAnnotation {
@@ -158,7 +163,35 @@ export interface StampAnnotation {
   height: number
 }
 
-export type Annotation = ArrowAnnotation | RectAnnotation | TextAnnotation | NumberAnnotation | BlurAnnotation | TextBoxAnnotation | DrawAnnotation | ImageAnnotation | ShapeAnnotation | HighlightAnnotation | StampAnnotation
+/** Darkens everything except a rectangle or ellipse. */
+export interface SpotlightAnnotation {
+  id: string
+  type: 'spotlight'
+  shape: 'rect' | 'ellipse'
+  opacity: number
+  rotation?: number
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+/** A circular zoomed-in callout (the lens box) of a spot of the image (sx, sy). */
+export interface MagnifyAnnotation {
+  id: string
+  type: 'magnify'
+  color: string
+  strokeWidth: number
+  zoom: number
+  sx: number
+  sy: number
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+export type Annotation = SpotlightAnnotation | MagnifyAnnotation | ArrowAnnotation | RectAnnotation | TextAnnotation | NumberAnnotation | BlurAnnotation | TextBoxAnnotation | DrawAnnotation | ImageAnnotation | ShapeAnnotation | HighlightAnnotation | StampAnnotation
 
 export interface WindowInfo {
   id: number

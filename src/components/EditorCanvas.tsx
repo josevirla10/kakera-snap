@@ -9,7 +9,7 @@ import type { KonvaEventObject } from 'konva/lib/Node'
 import { invoke } from '@tauri-apps/api/core'
 import { useEditorStore } from '../store/editorStore'
 import { useLanguage } from '../context/LanguageContext'
-import type { Annotation, ArrowAnnotation, BlurAnnotation, DrawAnnotation, HighlightAnnotation, ImageAnnotation, NumberAnnotation, RectAnnotation, ShapeAnnotation, StampAnnotation, TextAnnotation, TextBoxAnnotation } from '../types'
+import type { Annotation, ArrowAnnotation, BlurAnnotation, DrawAnnotation, HighlightAnnotation, ImageAnnotation, NumberAnnotation, RectAnnotation, ShapeAnnotation, StampAnnotation, TextAnnotation, TextBoxAnnotation, SpotlightAnnotation, MagnifyAnnotation } from '../types'
 import { STAMPS_BY_ID, resolvePaint } from '../lib/stamps'
 
 interface EditorCanvasProps {
@@ -46,7 +46,12 @@ const BADGE_RADIUS = 16
 const ZOOM_STEP = 1.5
 
 function applyMoveDelta(ann: Annotation, dx: number, dy: number): Annotation {
-  if (ann.type === 'arrow') return { ...ann, x1: ann.x1 + dx, y1: ann.y1 + dy, x2: ann.x2 + dx, y2: ann.y2 + dy }
+  if (ann.type === 'arrow') {
+    return {
+      ...ann, x1: ann.x1 + dx, y1: ann.y1 + dy, x2: ann.x2 + dx, y2: ann.y2 + dy,
+      ...(ann.cx !== undefined && ann.cy !== undefined ? { cx: ann.cx + dx, cy: ann.cy + dy } : {}),
+    }
+  }
   if (ann.type === 'draw') return { ...ann, points: ann.points.map((v, i) => i % 2 === 0 ? v + dx : v + dy) }
   if (ann.type === 'rect') return { ...ann, x: ann.x + dx, y: ann.y + dy }
   if (ann.type === 'text') return { ...ann, x: ann.x + dx, y: ann.y + dy }
@@ -81,11 +86,11 @@ function boundsIntersect(b: { x: number; y: number; width: number; height: numbe
   return b.x < w && b.x + b.width > 0 && b.y < h && b.y + b.height > 0
 }
 
-type Rotatable = RectAnnotation | TextBoxAnnotation | BlurAnnotation | ImageAnnotation | ShapeAnnotation | HighlightAnnotation | StampAnnotation
+type Rotatable = RectAnnotation | TextBoxAnnotation | BlurAnnotation | ImageAnnotation | ShapeAnnotation | HighlightAnnotation | StampAnnotation | SpotlightAnnotation
 
 function hasRotation(ann: Annotation): ann is Rotatable {
   return ann.type === 'rect' || ann.type === 'textbox' || ann.type === 'blur'
-    || ann.type === 'image' || ann.type === 'shape' || ann.type === 'highlight' || ann.type === 'stamp'
+    || ann.type === 'image' || ann.type === 'shape' || ann.type === 'highlight' || ann.type === 'stamp' || ann.type === 'spotlight'
 }
 
 /** Rotates a point (relative to a pivot) by `deg` degrees (clockwise, Konva convention). */
@@ -117,10 +122,16 @@ function computeResize(originAnn: Annotation, handle: string, dx: number, dy: nu
   if (originAnn.type === 'arrow') {
     if (handle === 'p1') return { ...originAnn, x1: originAnn.x1 + dx, y1: originAnn.y1 + dy }
     if (handle === 'p2') return { ...originAnn, x2: originAnn.x2 + dx, y2: originAnn.y2 + dy }
+    if (handle === 'p3' && originAnn.cx !== undefined && originAnn.cy !== undefined) {
+      return { ...originAnn, cx: originAnn.cx + dx, cy: originAnn.cy + dy }
+    }
     return originAnn
   }
-  if (originAnn.type === 'stamp') {
-    // Stamps keep their proportions: scale by the larger drag component and
+  if (originAnn.type === 'magnify' && handle === 'src') {
+    return { ...originAnn, sx: originAnn.sx + dx, sy: originAnn.sy + dy }
+  }
+  if (originAnn.type === 'stamp' || originAnn.type === 'magnify') {
+    // Stamps and magnifier lenses keep their proportions: scale by the larger drag component and
     // keep the corner opposite the dragged handle fixed.
     const o = originAnn
     const sx = handle.includes('w') ? -dx : dx
@@ -131,8 +142,8 @@ function computeResize(originAnn: Annotation, handle: string, dx: number, dy: nu
     const y = handle.includes('n') ? o.y + o.height - height : o.y
     return { ...o, x, y, width, height }
   }
-  if (originAnn.type === 'rect' || originAnn.type === 'blur' || originAnn.type === 'textbox' || originAnn.type === 'image' || originAnn.type === 'shape' || originAnn.type === 'highlight') {
-    const o = originAnn as RectAnnotation | BlurAnnotation | TextBoxAnnotation | ImageAnnotation | ShapeAnnotation | HighlightAnnotation
+  if (originAnn.type === 'rect' || originAnn.type === 'blur' || originAnn.type === 'textbox' || originAnn.type === 'image' || originAnn.type === 'shape' || originAnn.type === 'highlight' || originAnn.type === 'spotlight') {
+    const o = originAnn as RectAnnotation | BlurAnnotation | TextBoxAnnotation | ImageAnnotation | ShapeAnnotation | HighlightAnnotation | SpotlightAnnotation
     let { x, y, width, height } = o
     if (handle === 'nw') { x += dx; y += dy; width -= dx; height -= dy }
     else if (handle === 'ne') { y += dy; width += dx; height -= dy }
@@ -224,6 +235,12 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
   const pasteImageRef = useRef<() => void>(() => {})
   const pasteClipboardAnnotationRef = useRef<() => void>(() => {})
   const pasteRef = useRef<() => void>(() => {})
+  // Eyedropper: the base image copied to a canvas once, for fast pixel reads.
+  const sampleCtxRef = useRef<CanvasRenderingContext2D | null>(null)
+  const [pickerHover, setPickerHover] = useState<{ x: number; y: number; color: string } | null>(null)
+
+  // Crop/filters replace the image: the eyedropper must read the new one.
+  useEffect(() => { sampleCtxRef.current = null }, [image])
   const clipboardAnnotationRef = useRef<Annotation | null>(null)
   const clipboardPasteOffsetRef = useRef(0)
   const skipToolResetRef = useRef(false)
@@ -279,6 +296,10 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
     textOutlineColor,
     fillColor,
     stampId,
+    spotlightShape,
+    spotlightOpacity,
+    magnifyZoom,
+    setActiveColor,
     addAnnotation,
     deleteAnnotation,
     nextNumberValue,
@@ -705,11 +726,40 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
       setFreehand([pos.x, pos.y])
       return
     }
+    if (activeTool === 'eyedropper') {
+      const color = samplePixel(pos.x, pos.y)
+      if (color) {
+        setActiveColor(color)
+        flashStatus(`${t.eyedropperPicked} ${color}`)
+      }
+      return
+    }
     if (activeTool === 'crop' && cropRect) setCropRect(null)
     setDrawing({ startX: pos.x, startY: pos.y, currentX: pos.x, currentY: pos.y })
   }
 
+  /** Hex color of the base image at image coordinates, or null outside it. */
+  const samplePixel = (x: number, y: number): string | null => {
+    if (!image || x < 0 || y < 0 || x >= natW || y >= natH) return null
+    if (!sampleCtxRef.current) {
+      const c = document.createElement('canvas')
+      c.width = natW
+      c.height = natH
+      const ctx = c.getContext('2d', { willReadFrequently: true })!
+      ctx.drawImage(image, 0, 0)
+      sampleCtxRef.current = ctx
+    }
+    const [r, g, b] = sampleCtxRef.current.getImageData(Math.floor(x), Math.floor(y), 1, 1).data
+    return '#' + [r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('')
+  }
+
   const handleMouseMove = (e: KonvaEventObject<MouseEvent>) => {
+    if (activeTool === 'eyedropper') {
+      const pos = getStagePos(e)
+      const pointer = e.target.getStage()?.getPointerPosition()
+      const color = pos ? samplePixel(pos.x, pos.y) : null
+      setPickerHover(color && pointer ? { x: pointer.x, y: pointer.y, color } : null)
+    }
     if (freehand) {
       const pos = getStagePos(e)
       if (!pos) return
@@ -741,8 +791,36 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
     const { startX, startY, currentX, currentY } = drawing
     const dist = Math.hypot(currentX - startX, currentY - startY)
     if (dist > 5) {
-      if (activeTool === 'arrow') {
-        addAnnotation(tabId, { id: crypto.randomUUID(), type: 'arrow', color: activeColor, strokeWidth: Math.max(1, strokeWidth), x1: startX, y1: startY, x2: currentX, y2: currentY })
+      if (activeTool === 'arrow' || activeTool === 'line' || activeTool === 'curve') {
+        const base = { id: crypto.randomUUID(), type: 'arrow' as const, color: activeColor, strokeWidth: Math.max(1, strokeWidth), x1: startX, y1: startY, x2: currentX, y2: currentY }
+        if (activeTool === 'line') {
+          addAnnotation(tabId, { ...base, head: 'none' })
+        } else if (activeTool === 'curve') {
+          // Start with a gentle bend: the midpoint pushed sideways by 20% of the length.
+          const len = Math.hypot(currentX - startX, currentY - startY)
+          const nx = -(currentY - startY) / len, ny = (currentX - startX) / len
+          addAnnotation(tabId, { ...base, cx: (startX + currentX) / 2 + nx * len * 0.2, cy: (startY + currentY) / 2 + ny * len * 0.2 })
+        } else {
+          addAnnotation(tabId, base)
+        }
+      } else if (activeTool === 'spotlight') {
+        addAnnotation(tabId, {
+          id: crypto.randomUUID(), type: 'spotlight', shape: spotlightShape, opacity: spotlightOpacity,
+          x: Math.min(startX, currentX), y: Math.min(startY, currentY),
+          width: Math.abs(currentX - startX), height: Math.abs(currentY - startY),
+        })
+      } else if (activeTool === 'magnify') {
+        // Drag = the spot to magnify (center + radius). The lens goes beside it.
+        const r = Math.max(12, dist)
+        const R = Math.min(r * magnifyZoom, Math.min(natW, natH) * 0.35)
+        let lx = startX + r + R + 24
+        if (lx + R > natW) lx = startX - r - R - 24
+        lx = Math.max(R, Math.min(natW - R, lx))
+        const ly = Math.max(R, Math.min(natH - R, startY))
+        addAnnotation(tabId, {
+          id: crypto.randomUUID(), type: 'magnify', color: activeColor, strokeWidth: Math.max(2, strokeWidth),
+          zoom: R / r, sx: startX, sy: startY, x: lx - R, y: ly - R, width: R * 2, height: R * 2,
+        })
       } else if (activeTool === 'rect') {
         addAnnotation(tabId, { id: crypto.randomUUID(), type: 'rect', color: activeColor, strokeWidth, fill: fillColor ?? undefined, x: Math.min(startX, currentX), y: Math.min(startY, currentY), width: Math.abs(currentX - startX), height: Math.abs(currentY - startY) })
       } else if (activeTool === 'blur' && image) {
@@ -993,7 +1071,7 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
   const cursorMap: Record<string, string> = {
     move: 'grab', select: 'default', crop: 'crosshair', arrow: 'crosshair', rect: 'crosshair', draw: 'crosshair',
     shape: 'crosshair', highlight: 'crosshair',
-    text: 'text', textbox: 'crosshair', number: 'crosshair', stamp: 'copy', blur: 'crosshair', zoom: 'zoom-in',
+    text: 'text', textbox: 'crosshair', number: 'crosshair', stamp: 'copy', line: 'crosshair', curve: 'crosshair', spotlight: 'crosshair', magnify: 'zoom-in', eyedropper: 'crosshair', blur: 'crosshair', zoom: 'zoom-in',
   }
   const cursor = (isPanning || isDraggingAnn) ? 'grabbing' : (cursorMap[activeTool] ?? 'default')
 
@@ -1027,10 +1105,18 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
   const renderArrow = (ann: ArrowAnnotation) => {
     const a = liveAnn(ann) as ArrowAnnotation
     const { dx, dy } = pd(ann.id)
+    const curved = a.cx !== undefined && a.cy !== undefined
+    const head = a.head ?? 'end'
     return (
       <Arrow
         key={ann.id} id={ann.id}
-        points={[a.x1 + dx, a.y1 + dy, a.x2 + dx, a.y2 + dy]}
+        points={curved
+          ? [a.x1 + dx, a.y1 + dy, a.cx! + dx, a.cy! + dy, a.x2 + dx, a.y2 + dy]
+          : [a.x1 + dx, a.y1 + dy, a.x2 + dx, a.y2 + dy]}
+        tension={curved ? 0.5 : 0}
+        pointerAtEnding={head !== 'none'}
+        pointerAtBeginning={head === 'both'}
+        lineCap="round" lineJoin="round"
         stroke={ann.color}
         strokeWidth={ann.strokeWidth}
         fill={ann.color}
@@ -1357,6 +1443,109 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
     )
   }
 
+  const renderSpotlight = (ann: SpotlightAnnotation) => {
+    const a = liveAnn(ann) as SpotlightAnnotation
+    const { dx, dy } = pd(ann.id)
+    const cx = a.x + dx + a.width / 2, cy = a.y + dy + a.height / 2
+    const rad = ((a.rotation ?? 0) * Math.PI) / 180
+    const sel = isSel(ann.id)
+    // The hole, in the current (translated/rotated) context. `reverse` winds it
+    // opposite to the outer rectangle so the nonzero fill rule leaves it empty.
+    const hole = (ctx: Konva.Context, reverse: boolean) => {
+      ctx.translate(cx, cy)
+      ctx.rotate(rad)
+      if (a.shape === 'ellipse') {
+        ctx.ellipse(0, 0, a.width / 2, a.height / 2, 0, 0, Math.PI * 2, reverse)
+      } else if (reverse) {
+        ctx.moveTo(-a.width / 2, -a.height / 2)
+        ctx.lineTo(-a.width / 2, a.height / 2)
+        ctx.lineTo(a.width / 2, a.height / 2)
+        ctx.lineTo(a.width / 2, -a.height / 2)
+        ctx.closePath()
+      } else {
+        ctx.rect(-a.width / 2, -a.height / 2, a.width, a.height)
+      }
+    }
+    return (
+      <Group key={ann.id}>
+        <Shape
+          id={ann.id}
+          fill={`rgba(0,0,0,${a.opacity})`}
+          sceneFunc={(ctx, shape) => {
+            ctx.beginPath()
+            ctx.rect(0, 0, natW, natH)
+            ctx.save()
+            hole(ctx, true)
+            ctx.restore()
+            ctx.fillStrokeShape(shape)
+          }}
+          // Only the bright area is clickable, so the dimmed part doesn't block other elements.
+          hitFunc={(ctx, shape) => {
+            ctx.beginPath()
+            ctx.save()
+            hole(ctx, false)
+            ctx.restore()
+            ctx.fillStrokeShape(shape)
+          }}
+          onClick={() => { if (activeTool === 'select') setSelectedId(ann.id) }}
+          onMouseDown={(e) => { if (activeTool === 'select') startAnnDrag(e, ann) }}
+        />
+        {sel && (
+          <Shape
+            stroke="#4fc3f7" strokeWidth={1.5 / effectiveScale} dash={[6 / effectiveScale, 4 / effectiveScale]}
+            listening={false}
+            sceneFunc={(ctx, shape) => {
+              ctx.beginPath()
+              ctx.save()
+              hole(ctx, false)
+              ctx.restore()
+              ctx.fillStrokeShape(shape)
+            }}
+          />
+        )}
+      </Group>
+    )
+  }
+
+  const renderMagnify = (ann: MagnifyAnnotation) => {
+    if (!image) return null
+    const a = liveAnn(ann) as MagnifyAnnotation
+    const { dx, dy } = pd(ann.id)
+    const R = a.width / 2
+    const lx = a.x + dx + R, ly = a.y + dy + R  // lens center (moves with drags)
+    const r = R / a.zoom                         // radius of the magnified spot
+    // Connector from the spot's edge to the lens's edge.
+    const ang = Math.atan2(ly - a.sy, lx - a.sx)
+    const dist = Math.hypot(lx - a.sx, ly - a.sy)
+    const showLine = dist > R + r
+    const glow = selGlow(ann.id)
+    return (
+      <Group key={ann.id}>
+        <Circle x={a.sx} y={a.sy} radius={r} stroke={a.color} strokeWidth={Math.max(1.5, a.strokeWidth * 0.6)} listening={false} />
+        {showLine && (
+          <Line
+            points={[a.sx + Math.cos(ang) * r, a.sy + Math.sin(ang) * r, lx - Math.cos(ang) * R, ly - Math.sin(ang) * R]}
+            stroke={a.color} strokeWidth={Math.max(1.5, a.strokeWidth * 0.6)} listening={false}
+          />
+        )}
+        <Group
+          id={ann.id}
+          onClick={() => { if (activeTool === 'select') setSelectedId(ann.id) }}
+          onMouseDown={(e) => { if (activeTool === 'select') startAnnDrag(e, ann) }}
+        >
+          <Group clipFunc={(ctx: Konva.Context) => { ctx.arc(lx, ly, R, 0, Math.PI * 2) }}>
+            <KonvaImage
+              image={image}
+              x={lx - a.sx * a.zoom} y={ly - a.sy * a.zoom}
+              width={natW * a.zoom} height={natH * a.zoom}
+            />
+          </Group>
+          <Circle x={lx} y={ly} radius={R} stroke={a.color} strokeWidth={a.strokeWidth} {...glow} />
+        </Group>
+      </Group>
+    )
+  }
+
   const renderHighlight = (ann: HighlightAnnotation) => {
     const a = liveAnn(ann) as HighlightAnnotation
     const { dx, dy } = pd(ann.id)
@@ -1388,6 +1577,8 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
       case 'textbox': return renderTextBox(ann)
       case 'number': return renderNumber(ann)
       case 'stamp': return renderStamp(ann)
+      case 'spotlight': return renderSpotlight(ann)
+      case 'magnify': return renderMagnify(ann)
       case 'blur': return renderRaster(ann)
       case 'image': return renderRaster(ann)
     }
@@ -1418,6 +1609,36 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
             fill="white" stroke="#4fc3f7" strokeWidth={SW}
             hitStrokeWidth={R * 2}
             onMouseDown={(e) => startResizeDrag(e, ann, 'p2')}
+          />
+          {ar.cx !== undefined && ar.cy !== undefined && (
+            <Circle key="h-p3" x={ar.cx + dx} y={ar.cy + dy} radius={R}
+              fill="#4fc3f7" stroke="white" strokeWidth={SW}
+              hitStrokeWidth={R * 2}
+              onMouseDown={(e) => startResizeDrag(e, ann, 'p3')}
+            />
+          )}
+        </>
+      )
+    }
+
+    if (a.type === 'magnify') {
+      const m = a as MagnifyAnnotation
+      const corners = [
+        { id: 'nw', x: m.x, y: m.y }, { id: 'ne', x: m.x + m.width, y: m.y },
+        { id: 'sw', x: m.x, y: m.y + m.height }, { id: 'se', x: m.x + m.width, y: m.y + m.height },
+      ]
+      return (
+        <>
+          {corners.map((c) => (
+            <Rect key={`h-${c.id}`} x={c.x + dx - R} y={c.y + dy - R} width={R * 2} height={R * 2}
+              fill="white" stroke="#4fc3f7" strokeWidth={SW} hitStrokeWidth={R * 2}
+              onMouseDown={(e) => startResizeDrag(e, ann, c.id)}
+            />
+          ))}
+          {/* Drag to move the magnified spot. */}
+          <Circle x={m.sx} y={m.sy} radius={R * 1.2}
+            fill="#4fc3f7" stroke="white" strokeWidth={SW} hitStrokeWidth={R * 2}
+            onMouseDown={(e) => startResizeDrag(e, ann, 'src')}
           />
         </>
       )
@@ -1536,7 +1757,26 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
         />
       )
     }
-    if (activeTool === 'arrow') {
+    if (activeTool === 'spotlight') {
+      const w = Math.abs(currentX - startX), h = Math.abs(currentY - startY)
+      const x = Math.min(startX, currentX), y = Math.min(startY, currentY)
+      return spotlightShape === 'ellipse'
+        ? <Ellipse x={x + w / 2} y={y + h / 2} radiusX={w / 2} radiusY={h / 2} stroke="#4fc3f7" strokeWidth={1.5 / effectiveScale} dash={[6 / effectiveScale, 4 / effectiveScale]} listening={false} />
+        : <Rect x={x} y={y} width={w} height={h} stroke="#4fc3f7" strokeWidth={1.5 / effectiveScale} dash={[6 / effectiveScale, 4 / effectiveScale]} listening={false} />
+    }
+    if (activeTool === 'magnify') {
+      return (
+        <Circle x={startX} y={startY} radius={Math.max(12, Math.hypot(currentX - startX, currentY - startY))}
+          stroke={activeColor} strokeWidth={2 / effectiveScale} dash={[6 / effectiveScale, 4 / effectiveScale]} listening={false} />
+      )
+    }
+    if (activeTool === 'line') {
+      return (
+        <Line points={[startX, startY, currentX, currentY]} stroke={activeColor} strokeWidth={Math.max(1, strokeWidth)}
+          lineCap="round" opacity={0.75} listening={false} />
+      )
+    }
+    if (activeTool === 'arrow' || activeTool === 'curve') {
       return (
         <Arrow points={[startX, startY, currentX, currentY]} stroke={activeColor} strokeWidth={Math.max(1, strokeWidth)}
           fill={activeColor} pointerLength={Math.max(10, strokeWidth * 3)}
@@ -1774,6 +2014,13 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
           {(onCopy || onSave) && <div className="ctx-divider" />}
           {onCopy && <button className="ctx-item" onClick={() => { onCopy(); closeCtxMenu() }}><span>{t.copy}</span></button>}
           {onSave && <button className="ctx-item" onClick={() => { onSave(); closeCtxMenu() }}><span>{t.savePng}</span></button>}
+        </div>
+      )}
+
+      {activeTool === 'eyedropper' && pickerHover && (
+        <div className="eyedropper-swatch" style={{ left: pickerHover.x + 18, top: pickerHover.y + 18 }}>
+          <span style={{ background: pickerHover.color }} />
+          <code>{pickerHover.color}</code>
         </div>
       )}
 

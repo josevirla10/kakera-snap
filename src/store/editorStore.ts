@@ -82,6 +82,9 @@ interface EditorStore {
   fillColor: string | null
   /** Stamp placed by the Stamp tool (id from src/lib/stamps.ts). */
   stampId: string
+  spotlightShape: 'rect' | 'ellipse'
+  spotlightOpacity: number
+  magnifyZoom: number
 
   addTab: (screenshot: ScreenshotData, captureType: Tab['captureType'], opts?: AddTabOptions) => string
   closeTab: (id: string) => void
@@ -104,6 +107,9 @@ interface EditorStore {
   setTextOutlineColor: (c: string) => void
   setFillColor: (c: string | null) => void
   setStampId: (id: string) => void
+  setSpotlightShape: (s: 'rect' | 'ellipse') => void
+  setSpotlightOpacity: (o: number) => void
+  setMagnifyZoom: (z: number) => void
 
   addAnnotation: (tabId: string, annotation: Annotation) => void
   updateAnnotation: (tabId: string, annotation: Annotation) => void
@@ -137,6 +143,9 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   textOutlineColor: '#000000',
   fillColor: null,
   stampId: DEFAULT_STAMP_ID,
+  spotlightShape: 'ellipse',
+  spotlightOpacity: 0.6,
+  magnifyZoom: 2,
 
   addTab: (screenshot, captureType, opts = {}) => {
     const id = crypto.randomUUID()
@@ -194,6 +203,9 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   setTextOutlineColor: (c) => set({ textOutlineColor: c }),
   setFillColor: (c) => set({ fillColor: c }),
   setStampId: (id) => set({ stampId: id }),
+  setSpotlightShape: (s) => set({ spotlightShape: s }),
+  setSpotlightOpacity: (o) => set({ spotlightOpacity: o }),
+  setMagnifyZoom: (z) => set({ magnifyZoom: z }),
 
   addAnnotation: (tabId, annotation) => {
     set((state) => ({

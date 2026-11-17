@@ -160,6 +160,37 @@ export interface Strings {
   hotkeyStatusInvalid: string
   hotkeyStatusOff: string
   hotkeysHint: string
+  toolLine: string
+  toolCurve: string
+  toolSpotlight: string
+  toolMagnify: string
+  toolEyedropper: string
+  eyedropperPicked: string
+  arrowHeadNone: string
+  arrowHeadEnd: string
+  arrowHeadBoth: string
+  arrowCurve: string
+  spotlightEllipse: string
+  spotlightRect: string
+  spotlightDim: string
+  magnifyZoom: string
+  resizeTitle: string
+  resizeImage: string
+  resizeCanvas: string
+  resizeImageHint: string
+  resizeCanvasHint: string
+  resizeKeepRatio: string
+  resizeAnchor: string
+  beautifyTitle: string
+  beautifyHint: string
+  beautifyBackground: string
+  beautifyPadding: string
+  beautifyRadius: string
+  beautifyShadow: string
+  beautifyFrame: string
+  beautifyFrameNone: string
+  beautifyFrameLight: string
+  beautifyFrameDark: string
 
   // Empty state
   emptyStateHint: string
@@ -417,6 +448,37 @@ const en: Strings = {
   hotkeyStatusInvalid: 'Invalid combination',
   hotkeyStatusOff: 'Off',
   hotkeysHint: 'If a hotkey shows "in use", another app registered it first: free it there or pick another combination.',
+  toolLine: 'Line',
+  toolCurve: 'Curved arrow',
+  toolSpotlight: 'Spotlight',
+  toolMagnify: 'Magnifier',
+  toolEyedropper: 'Eyedropper (pick a color from the image)',
+  eyedropperPicked: 'Color picked:',
+  arrowHeadNone: 'No arrowhead (line)',
+  arrowHeadEnd: 'Arrowhead at the end',
+  arrowHeadBoth: 'Arrowheads at both ends',
+  arrowCurve: 'Curve (drag the middle handle to bend)',
+  spotlightEllipse: 'Oval',
+  spotlightRect: 'Rectangle',
+  spotlightDim: 'Dimming',
+  magnifyZoom: 'Zoom',
+  resizeTitle: 'Resize…',
+  resizeImage: 'Image size',
+  resizeCanvas: 'Canvas size',
+  resizeImageHint: 'Scales the picture and its annotations',
+  resizeCanvasHint: 'Adds or trims space around the picture',
+  resizeKeepRatio: 'Keep proportions',
+  resizeAnchor: 'Anchor',
+  beautifyTitle: 'Beautify…',
+  beautifyHint: 'Annotations stay editable and move with the picture',
+  beautifyBackground: 'Background',
+  beautifyPadding: 'Padding',
+  beautifyRadius: 'Rounded corners',
+  beautifyShadow: 'Shadow',
+  beautifyFrame: 'Window frame',
+  beautifyFrameNone: 'None',
+  beautifyFrameLight: 'Light',
+  beautifyFrameDark: 'Dark',
 
   emptyStateHint: 'Click',
   emptyStateAction: 'Capture Screen',
