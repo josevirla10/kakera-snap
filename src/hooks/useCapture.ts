@@ -279,6 +279,7 @@ export function useCapture(t: Strings) {
     setCapturing(false)
     const {
       recordFolder, filenamePattern, recordFormat, recordFps, recordCursor, recordQuality, recordScale, recordAudio,
+      recordMicDevice, recordMicVolume, recordSystemVolume, recordHardware,
     } = useSettingsStore.getState()
     try {
       await invoke('start_recording', {
@@ -286,12 +287,31 @@ export function useCapture(t: Strings) {
         folder: recordFolder, baseName: buildFileName(filenamePattern),
         quality: RECORD_QUALITY_BPP[recordQuality], scale: recordScale / 100,
         audio: recordFormat === 'gif' ? 'none' : recordAudio,
+        micDevice: recordMicDevice, micVolume: recordMicVolume / 100, systemVolume: recordSystemVolume / 100,
+        hardware: recordHardware,
       })
       useEditorStore.getState().setRecording(true)
     } catch (err) {
       flash(`${t.recordFailed}: ${err}`, 6000)
       if (regionHidByUs) await getCurrentWebviewWindow().show().catch(() => {})
       regionHidByUs = false
+    }
+  }
+
+  /** Records a window picked from the list: brought to the front (restored if minimized) first. */
+  const recordWindowById = async (id: number) => {
+    if (await invoke<boolean>('is_recording').catch(() => false)) return
+    setCapturing(true)
+    try {
+      const rect = await invoke<{ x: number; y: number; w: number; h: number }>('focus_window_for_recording', { id })
+      regionHidByUs = await hideMainIfEnabled()
+      await waitCaptureDelay()
+      await beginRecording(rect)
+    } catch (err) {
+      flash(`${t.recordFailed}: ${err}`, 5000)
+      if (regionHidByUs) await getCurrentWebviewWindow().show().catch(() => {})
+      regionHidByUs = false
+      setCapturing(false)
     }
   }
 
@@ -479,5 +499,5 @@ export function useCapture(t: Strings) {
     }
   }
 
-  return { pickScreenColor, startRecording, captureFullscreen, captureRegion, captureRepeatRegion, captureActiveWindow, captureScroll, saveToFile, quickSave, copyToClipboard }
+  return { pickScreenColor, startRecording, recordWindowById, captureFullscreen, captureRegion, captureRepeatRegion, captureActiveWindow, captureScroll, saveToFile, quickSave, copyToClipboard }
 }

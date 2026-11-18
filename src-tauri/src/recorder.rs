@@ -45,7 +45,17 @@ pub struct Options {
     pub scale: f64,
     pub cursor: bool,
     /// Sound to record along (MP4 only).
-    pub audio: Vec<crate::audio::Source>,
+    pub audio: Vec<crate::audio::SourceSpec>,
+    /// Let Media Foundation use the graphics card's encoder (NVENC, Quick Sync, AMF).
+    pub hardware: bool,
+}
+
+/// Which video encoder Media Foundation picked.
+#[derive(serde::Serialize, Clone)]
+pub struct EncoderInfo {
+    pub name: String,
+    /// True for a graphics-card encoder, false for the CPU (software) one.
+    pub hardware: bool,
 }
 
 /// What travels from the capture threads to the encoder thread.
@@ -74,6 +84,7 @@ pub struct Recording {
     pause_began: Option<Instant>,
     thread: Option<JoinHandle<Result<(), String>>>,
     pub path: PathBuf,
+    pub encoder: Option<EncoderInfo>,
 }
 
 impl Recording {
@@ -102,7 +113,7 @@ impl Recording {
                 oh &= !1;
             }
             let fps = opts.fps.clamp(1, 60);
-            let (format, quality, cursor) = (opts.format, opts.quality, opts.cursor);
+            let (format, quality, cursor, hardware) = (opts.format, opts.quality, opts.cursor, opts.hardware);
             let audio_sources = if format == Format::Gif { Vec::new() } else { opts.audio };
             let with_audio = !audio_sources.is_empty();
             let src = (area.x, area.y, area.w as i32, area.h as i32);
@@ -115,7 +126,7 @@ impl Recording {
             let video_pending = Arc::new(AtomicUsize::new(0));
             // The encoder is opened on its own thread (COM objects stay there); the
             // result comes back so a bad setting (e.g. no HEVC codec) fails right away.
-            let (ready_tx, ready_rx) = sync_channel::<Result<(), String>>(1);
+            let (ready_tx, ready_rx) = sync_channel::<Result<Option<EncoderInfo>, String>>(1);
 
             let (s, p, pt) = (stop.clone(), paused.clone(), paused_total.clone());
             let (vtx, vp) = (tx.clone(), video_pending.clone());
@@ -181,10 +192,10 @@ impl Recording {
             let thread = std::thread::spawn(move || {
                 let opened: Result<Box<dyn Encoder>, String> = match format {
                     Format::Gif => GifEncoder::new(&out, ow, oh).map(|e| Box::new(e) as Box<dyn Encoder>),
-                    f => Mp4Encoder::new(&out, ow, oh, fps, quality, f == Format::Hevc, with_audio).map(|e| Box::new(e) as Box<dyn Encoder>),
+                    f => Mp4Encoder::new(&out, ow, oh, fps, quality, f == Format::Hevc, with_audio, hardware).map(|e| Box::new(e) as Box<dyn Encoder>),
                 };
                 let mut enc = match opened {
-                    Ok(e) => { let _ = ready_tx.send(Ok(())); e }
+                    Ok(e) => { let _ = ready_tx.send(Ok(e.info())); e }
                     Err(e) => {
                         let _ = ready_tx.send(Err(e.clone()));
                         s2.store(true, Ordering::SeqCst);
@@ -214,12 +225,12 @@ impl Recording {
                 result
             });
 
-            match ready_rx.recv() {
-                Ok(Ok(())) => {}
+            let encoder = match ready_rx.recv() {
+                Ok(Ok(info)) => info,
                 Ok(Err(e)) => { let _ = thread.join(); return Err(e) }
                 Err(_) => return Err("recording thread crashed".into()),
-            }
-            Ok(Self { stop, paused, cancel, started: Instant::now(), paused_total, pause_began: None, thread: Some(thread), path })
+            };
+            Ok(Self { stop, paused, cancel, started: Instant::now(), paused_total, pause_began: None, thread: Some(thread), path, encoder })
         }
     }
 
@@ -265,6 +276,10 @@ trait Encoder {
     /// 48 kHz stereo 16-bit samples starting at `t` (formats without sound ignore it).
     fn push_audio(&mut self, _pcm: Vec<i16>, _t: Duration) -> Result<(), String> {
         Ok(())
+    }
+    /// The video encoder in use, when known.
+    fn info(&self) -> Option<EncoderInfo> {
+        None
     }
     /// `t` = total duration, so the last frame lasts until the end.
     fn finish(self: Box<Self>, t: Duration) -> Result<(), String>;
@@ -326,6 +341,7 @@ struct Mp4Encoder {
     writer: windows::Win32::Media::MediaFoundation::IMFSinkWriter,
     stream: u32,
     audio_stream: Option<u32>,
+    info: Option<EncoderInfo>,
     len: u32,
     frame_dur: i64,
     last_t: Option<i64>,
@@ -333,7 +349,7 @@ struct Mp4Encoder {
 
 #[cfg(windows)]
 impl Mp4Encoder {
-    fn new(path: &PathBuf, w: u32, h: u32, fps: u32, quality: f64, hevc: bool, audio: bool) -> Result<Self, String> {
+    fn new(path: &PathBuf, w: u32, h: u32, fps: u32, quality: f64, hevc: bool, audio: bool, hardware: bool) -> Result<Self, String> {
         use windows::core::HSTRING;
         use windows::Win32::Media::MediaFoundation::*;
         use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
@@ -352,7 +368,7 @@ impl Mp4Encoder {
                 let mut attrs: Option<IMFAttributes> = None;
                 MFCreateAttributes(&mut attrs, 2)?;
                 let attrs = attrs.unwrap();
-                attrs.SetUINT32(&MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, 1)?;
+                attrs.SetUINT32(&MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, hardware as u32)?;
                 // We pace frames ourselves; don't let the writer block us.
                 attrs.SetUINT32(&MF_SINK_WRITER_DISABLE_THROTTLING, 1)?;
                 let writer = MFCreateSinkWriterFromURL(&HSTRING::from(path.as_os_str()), None, &attrs)?;
@@ -414,12 +430,68 @@ impl Mp4Encoder {
                 format!("MP4: {msg}")
             }
         })?;
-        Ok(Self { writer, stream, audio_stream, len: w * h * 4, frame_dur: 10_000_000 / fps as i64, last_t: None })
+        let info = encoder_info(&writer, stream, hevc);
+        Ok(Self { writer, stream, audio_stream, info, len: w * h * 4, frame_dur: 10_000_000 / fps as i64, last_t: None })
+    }
+}
+
+/// Asks the sink writer which video encoder it loaded (after BeginWriting).
+#[cfg(windows)]
+fn encoder_info(writer: &windows::Win32::Media::MediaFoundation::IMFSinkWriter, stream: u32, hevc: bool) -> Option<EncoderInfo> {
+    use windows::core::Interface;
+    use windows::Win32::Media::MediaFoundation::*;
+    unsafe {
+        let ex: IMFSinkWriterEx = writer.cast().ok()?;
+        for i in 0..16 {
+            let mut cat = windows::core::GUID::zeroed();
+            let mut t: Option<IMFTransform> = None;
+            if ex.GetTransformForStream(stream, i, Some(&mut cat), &mut t).is_err() {
+                break;
+            }
+            if cat != MFT_CATEGORY_VIDEO_ENCODER {
+                continue;
+            }
+            let attrs = t?.GetAttributes().ok();
+            // Hardware MFTs carry a hardware URL; the software one doesn't.
+            let hardware = attrs.as_ref().map(|a| a.GetStringLength(&MFT_ENUM_HARDWARE_URL_Attribute).is_ok()).unwrap_or(false);
+            let name = attrs.and_then(|a| {
+                let mut p = windows::core::PWSTR::null();
+                let mut len = 0u32;
+                a.GetAllocatedString(&MFT_FRIENDLY_NAME_Attribute, &mut p, &mut len).ok()?;
+                let s = p.to_string().ok();
+                windows::Win32::System::Com::CoTaskMemFree(Some(p.0 as *const _));
+                s
+            });
+            let fallback = if hevc { "Microsoft H.265 (software)" } else { "Microsoft H.264 (software)" };
+            return Some(EncoderInfo { name: name.unwrap_or_else(|| fallback.into()), hardware });
+        }
+        None
+    }
+}
+
+/// Opens a throwaway MP4 writer to see which encoder would be used (Settings).
+pub fn probe_encoder(hevc: bool, hardware: bool) -> Result<Option<EncoderInfo>, String> {
+    #[cfg(windows)]
+    {
+        let path = std::env::temp_dir().join(format!("kakera-snap-probe-{}.mp4", std::process::id()));
+        let result = Mp4Encoder::new(&path, 640, 360, 30, 0.1, hevc, false, hardware).map(|e| e.info.clone());
+        unsafe { let _ = windows::Win32::Media::MediaFoundation::MFShutdown(); }
+        let _ = std::fs::remove_file(&path);
+        result
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (hevc, hardware);
+        Ok(None)
     }
 }
 
 #[cfg(windows)]
 impl Encoder for Mp4Encoder {
+    fn info(&self) -> Option<EncoderInfo> {
+        self.info.clone()
+    }
+
     fn push(&mut self, bgra: Vec<u8>, t: Duration) -> Result<(), String> {
         use windows::Win32::Media::MediaFoundation::*;
         let mut t100 = (t.as_nanos() / 100) as i64;
@@ -490,7 +562,7 @@ struct Mp4Encoder;
 #[cfg(not(windows))]
 impl Mp4Encoder {
     #[allow(dead_code)]
-    fn new(_: &PathBuf, _: u32, _: u32, _: u32, _: f64, _: bool, _: bool) -> Result<Self, String> {
+    fn new(_: &PathBuf, _: u32, _: u32, _: u32, _: f64, _: bool, _: bool, _: bool) -> Result<Self, String> {
         Err("MP4 recording is only available on Windows".into())
     }
 }

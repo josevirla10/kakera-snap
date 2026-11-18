@@ -8,7 +8,7 @@ use base64::{engine::general_purpose, Engine};
 use std::collections::HashMap;
 use std::io::Cursor;
 use std::path::PathBuf;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
@@ -29,6 +29,7 @@ struct WindowInfo {
     id: u32,
     title: String,
     app_name: String,
+    minimized: bool,
 }
 
 // ── Shared state ─────────────────────────────────────────────────────────────
@@ -174,21 +175,48 @@ fn capture_all_monitors(cursor: Option<bool>) -> Result<Vec<String>, String> {
 }
 
 #[tauri::command]
-fn get_windows() -> Result<Vec<WindowInfo>, String> {
+/// Open windows with a title. `include_minimized` (recording from the list) also
+/// lists minimized ones, which get restored when picked. Our own windows are skipped.
+fn get_windows(include_minimized: Option<bool>) -> Result<Vec<WindowInfo>, String> {
     let windows = xcap::Window::all().map_err(|e| e.to_string())?;
+    let own = std::process::id();
     let infos = windows
         .iter()
         .filter_map(|w| {
             let title = w.title().ok()?;
             let app_name = w.app_name().ok()?;
-            let is_minimized = w.is_minimized().unwrap_or(false);
-            if title.trim().is_empty() || is_minimized {
+            let minimized = w.is_minimized().unwrap_or(false);
+            if title.trim().is_empty() || (minimized && !include_minimized.unwrap_or(false)) || w.pid().ok()? == own {
                 return None;
             }
-            Some(WindowInfo { id: w.id().ok()?, title, app_name })
+            Some(WindowInfo { id: w.id().ok()?, title, app_name, minimized })
         })
         .collect();
     Ok(infos)
+}
+
+/// Brings a listed window to the front (restoring it if minimized), waits for it
+/// to settle, and returns its frame so it can be recorded.
+#[tauri::command]
+async fn focus_window_for_recording(id: u32) -> Result<PixelRect, String> {
+    #[cfg(windows)]
+    {
+        tauri::async_runtime::spawn_blocking(move || {
+            native::bring_to_front(id as isize);
+            // Restore / focus animations take a moment.
+            std::thread::sleep(std::time::Duration::from_millis(350));
+            native::window_frame(id as isize)
+                .map(|r| PixelRect { x: r.x, y: r.y, w: r.w as u32, h: r.h as u32 })
+                .ok_or_else(|| "Window not found".to_string())
+        })
+        .await
+        .map_err(|e| e.to_string())?
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = id;
+        Err("Only available on Windows".into())
+    }
 }
 
 #[tauri::command]
@@ -1153,7 +1181,11 @@ async fn start_recording(
     quality: Option<f64>,
     scale: Option<f64>,
     audio: Option<String>,
-) -> Result<String, String> {
+    mic_device: Option<String>,
+    mic_volume: Option<f32>,
+    system_volume: Option<f32>,
+    hardware: Option<bool>,
+) -> Result<serde_json::Value, String> {
     let state = app.state::<RecordingState>();
     let mut slot = state.0.lock().unwrap();
     if slot.is_some() {
@@ -1172,9 +1204,16 @@ async fn start_recording(
         quality: quality.unwrap_or(0.1),
         scale: scale.unwrap_or(1.0),
         cursor,
-        audio: audio::parse_sources(audio.as_deref().unwrap_or("none")),
+        audio: audio::sources(
+            audio.as_deref().unwrap_or("none"),
+            mic_device,
+            mic_volume.unwrap_or(1.0),
+            system_volume.unwrap_or(1.0),
+        ),
+        hardware: hardware.unwrap_or(true),
     };
     let rec = recorder::Recording::start(area, opts, path.clone())?;
+    let encoder = rec.encoder.clone();
     *slot = Some(rec);
     drop(slot);
 
@@ -1201,7 +1240,7 @@ async fn start_recording(
         rect.y + rect.h as i32 - ch as i32 - gap
     };
     let _ = open_capture_hidden_window(&app, "recorder", (cx, cy), (cw, ch), false);
-    Ok(path.to_string_lossy().into_owned())
+    Ok(serde_json::json!({ "path": path.to_string_lossy(), "encoder": encoder }))
 }
 
 #[derive(serde::Serialize)]
@@ -1209,6 +1248,7 @@ async fn start_recording(
 struct RecordingStatus {
     elapsed_ms: u64,
     paused: bool,
+    encoder: Option<recorder::EncoderInfo>,
 }
 
 #[tauri::command]
@@ -1216,6 +1256,7 @@ fn recording_status(state: State<'_, RecordingState>) -> Option<RecordingStatus>
     state.0.lock().unwrap().as_ref().map(|r| RecordingStatus {
         elapsed_ms: r.elapsed().as_millis() as u64,
         paused: r.is_paused(),
+        encoder: r.encoder.clone(),
     })
 }
 
@@ -1235,12 +1276,13 @@ async fn stop_recording(app: AppHandle, discard: Option<bool>) -> Result<(), Str
     close_windows_with_prefix(&app, "tool-frame");
     let Some(rec) = rec else { return Ok(()) };
     let discard = discard.unwrap_or(false);
+    let encoder = rec.encoder.clone();
     let result = tauri::async_runtime::spawn_blocking(move || rec.finish(discard))
         .await
         .map_err(|e| e.to_string())?;
     let payload = match &result {
-        Ok(path) => serde_json::json!({ "path": path.to_string_lossy(), "discarded": discard, "error": null }),
-        Err(e) => serde_json::json!({ "path": null, "discarded": discard, "error": e }),
+        Ok(path) => serde_json::json!({ "path": path.to_string_lossy(), "discarded": discard, "error": null, "encoder": encoder }),
+        Err(e) => serde_json::json!({ "path": null, "discarded": discard, "error": e, "encoder": encoder }),
     };
     if let Some(main) = app.get_webview_window("main") {
         let _ = main.emit("recording-finished", payload);
@@ -1270,6 +1312,83 @@ fn move_file(from: String, to: String) -> Result<(), String> {
         let _ = std::fs::remove_file(&from);
     }
     Ok(())
+}
+
+/// Audio inputs (microphones) for the Settings dropdown.
+#[tauri::command]
+async fn list_audio_inputs() -> Result<Vec<audio::InputDevice>, String> {
+    #[cfg(windows)]
+    {
+        tauri::async_runtime::spawn_blocking(audio::list_inputs).await.map_err(|e| e.to_string())?
+    }
+    #[cfg(not(windows))]
+    {
+        Ok(Vec::new())
+    }
+}
+
+/// Which video encoder a recording would use (GPU or CPU), for Settings.
+#[tauri::command]
+async fn probe_video_encoder(hevc: bool, hardware: bool) -> Result<Option<recorder::EncoderInfo>, String> {
+    tauri::async_runtime::spawn_blocking(move || recorder::probe_encoder(hevc, hardware))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Level meter shown in Settings while choosing the sound sources.
+struct MeterState(Mutex<Option<(Arc<std::sync::atomic::AtomicBool>, Arc<[std::sync::atomic::AtomicU32; 2]>)>>);
+
+#[tauri::command]
+async fn start_audio_meter(
+    app: AppHandle,
+    audio: String,
+    mic_device: Option<String>,
+    mic_volume: Option<f32>,
+    system_volume: Option<f32>,
+) -> Result<(), String> {
+    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+    let state = app.state::<MeterState>();
+    if let Some((stop, _)) = state.0.lock().unwrap().take() {
+        stop.store(true, Ordering::SeqCst);
+    }
+    let sources = audio::sources(&audio, mic_device, mic_volume.unwrap_or(1.0), system_volume.unwrap_or(1.0));
+    if sources.is_empty() {
+        return Ok(());
+    }
+    let stop = Arc::new(AtomicBool::new(false));
+    let levels = Arc::new([AtomicU32::new(0), AtomicU32::new(0)]);
+    *state.0.lock().unwrap() = Some((stop.clone(), levels.clone()));
+    #[cfg(windows)]
+    {
+        // Report device errors (e.g. microphone blocked by Windows privacy settings).
+        let (tx, rx) = std::sync::mpsc::sync_channel::<Result<(), String>>(1);
+        std::thread::spawn(move || {
+            let r = audio::meter(sources, stop, levels);
+            let _ = tx.send(r);
+        });
+        if let Ok(Err(e)) = rx.recv_timeout(std::time::Duration::from_millis(800)) {
+            return Err(e);
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = (stop, levels, sources);
+    Ok(())
+}
+
+#[tauri::command]
+fn audio_meter_levels(state: State<'_, MeterState>) -> [f32; 2] {
+    use std::sync::atomic::Ordering;
+    match state.0.lock().unwrap().as_ref() {
+        Some((_, l)) => [f32::from_bits(l[0].load(Ordering::Relaxed)), f32::from_bits(l[1].load(Ordering::Relaxed))],
+        None => [0.0, 0.0],
+    }
+}
+
+#[tauri::command]
+fn stop_audio_meter(state: State<'_, MeterState>) {
+    if let Some((stop, _)) = state.0.lock().unwrap().take() {
+        stop.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
 }
 
 #[tauri::command]
@@ -1522,6 +1641,7 @@ pub fn run() {
         .manage(OverlayState(Mutex::new(HashMap::new())))
         .manage(PinState(Mutex::new(HashMap::new())))
         .manage(RecordingState(Mutex::new(None)))
+        .manage(MeterState(Mutex::new(None)))
         .manage(HotkeyState(Mutex::new(HashMap::new())))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
@@ -1643,6 +1763,7 @@ pub fn run() {
             capture_monitor,
             capture_all_monitors,
             get_windows,
+            focus_window_for_recording,
             capture_window_by_id,
             capture_focused_window,
             focus_main_window,
@@ -1689,6 +1810,11 @@ pub fn run() {
             is_recording,
             move_file,
             default_record_folder,
+            list_audio_inputs,
+            probe_video_encoder,
+            start_audio_meter,
+            audio_meter_levels,
+            stop_audio_meter,
             quit_app,
             hide_main_window,
         ])

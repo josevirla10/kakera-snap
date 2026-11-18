@@ -428,7 +428,7 @@ export function Settings() {
               <div className="about-info">
                 <span className="about-name">Kakera Snap</span>
                 <span className="about-desc">{t.settingsAboutDesc}</span>
-                <span className="about-version">{t.settingsAboutVersion} 0.1.0</span>
+                <span className="about-version">{t.settingsAboutVersion} 0.2.0</span>
               </div>
             </div>
           </section>

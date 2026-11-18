@@ -7,9 +7,14 @@ import type { WindowInfo } from '../types'
 
 interface WindowPickerModalProps {
   onClose: () => void
+  /**
+   * Record mode: lists minimized windows too and hands the pick back instead of
+   * capturing it (the caller brings it to the front and records it).
+   */
+  onPick?: (win: WindowInfo) => void
 }
 
-export function WindowPickerModal({ onClose }: WindowPickerModalProps) {
+export function WindowPickerModal({ onClose, onPick }: WindowPickerModalProps) {
   const { t } = useLanguage()
   const { addTab } = useEditorStore()
   const [windows, setWindows] = useState<WindowInfo[]>([])
@@ -21,7 +26,7 @@ export function WindowPickerModal({ onClose }: WindowPickerModalProps) {
   const fetchWindows = async () => {
     setLoading(true)
     try {
-      const list = await invoke<WindowInfo[]>('get_windows')
+      const list = await invoke<WindowInfo[]>('get_windows', { includeMinimized: !!onPick })
       setWindows(list)
     } finally {
       setLoading(false)
@@ -41,6 +46,7 @@ export function WindowPickerModal({ onClose }: WindowPickerModalProps) {
 
   const handleSelect = async (win: WindowInfo) => {
     if (capturing) return
+    if (onPick) { onClose(); onPick(win); return }
     setCapturing(true)
     try {
       const dataUrl = await invoke<string>('capture_window_by_id', { id: win.id, cursor: useSettingsStore.getState().includeCursor })
@@ -71,7 +77,7 @@ export function WindowPickerModal({ onClose }: WindowPickerModalProps) {
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
-          <span className="modal-title">{t.windowPickerTitle}</span>
+          <span className="modal-title">{onPick ? t.recordWindowPickerTitle : t.windowPickerTitle}</span>
           <button className="modal-close" onClick={onClose}>×</button>
         </div>
 
@@ -103,6 +109,7 @@ export function WindowPickerModal({ onClose }: WindowPickerModalProps) {
               >
                 <span className="window-app">{win.app_name}</span>
                 <span className="window-title">{win.title}</span>
+                {win.minimized && <span className="window-minimized">{t.windowMinimized}</span>}
               </button>
             ))
           )}

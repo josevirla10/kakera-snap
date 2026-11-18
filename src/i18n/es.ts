@@ -423,6 +423,23 @@ const es: Strings = {
   recAudioGifHint: 'Los GIF no tienen sonido. Elegí MP4 para grabar audio.',
   recFolder: 'Guardar las grabaciones en',
   recOpenFolder: 'Mostrar el video en su carpeta al terminar la grabación',
+  recMicDevice: 'Micrófono',
+  recMicDefault: 'Predeterminado de Windows',
+  recMicVolume: 'Volumen del micrófono',
+  recSystemVolume: 'Volumen del sonido del sistema',
+  recMeterHint: 'Hablá o reproducí algo: las barras muestran el nivel que se va a grabar. Evitá el rojo (distorsiona).',
+  recMeterError: 'No se puede abrir el dispositivo de sonido',
+  recEncoder: 'Codificador de video',
+  recHardware: 'Usar la placa de video (aceleración por hardware)',
+  recHardwareHint: 'La placa NVIDIA, AMD o Intel codifica el video y el procesador queda libre. Desactivalo solo si algún video sale mal.',
+  recEncoderDetecting: 'Detectando codificador…',
+  recEncoderInUse: 'Se usa:',
+  recEncoderGpu: 'placa de video',
+  recEncoderCpu: 'procesador (software)',
+  recEncoderUnknown: 'No se pudo detectar el codificador (igual va a grabar).',
+  recordWindowList: 'Una ventana (de la lista)…',
+  recordWindowPickerTitle: 'Elegí la ventana a grabar',
+  windowMinimized: 'minimizada',
 }
 
 export default es

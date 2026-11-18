@@ -13,14 +13,15 @@ export function RecorderControl() {
   const [elapsed, setElapsed] = useState(0)
   const [paused, setPaused] = useState(false)
   const [stopping, setStopping] = useState(false)
+  const [encoder, setEncoder] = useState<{ name: string; hardware: boolean } | null>(null)
   const L = pick(
     { pause: 'Pause', resume: 'Resume', stop: 'Stop and save', discard: 'Discard', drag: 'Drag to move' },
     { pause: 'Pausar', resume: 'Continuar', stop: 'Detener y guardar', discard: 'Descartar', drag: 'Arrastrá para mover' },
   )
 
   useEffect(() => {
-    const tick = () => invoke<{ elapsedMs: number; paused: boolean } | null>('recording_status')
-      .then((st) => { if (st) { setElapsed(st.elapsedMs); setPaused(st.paused) } })
+    const tick = () => invoke<{ elapsedMs: number; paused: boolean; encoder: { name: string; hardware: boolean } | null } | null>('recording_status')
+      .then((st) => { if (st) { setElapsed(st.elapsedMs); setPaused(st.paused); setEncoder(st.encoder) } })
       .catch(() => {})
     tick()
     const id = window.setInterval(tick, 250)
@@ -55,6 +56,12 @@ export function RecorderControl() {
           animation: paused ? undefined : 'ks-blink 1s steps(2) infinite',
         }} />
         <span style={{ fontVariantNumeric: 'tabular-nums' }}>{fmt(elapsed)}</span>
+        {encoder && (
+          <span title={encoder.name} style={{
+            fontSize: 10, padding: '1px 5px', borderRadius: 4, letterSpacing: 0.5,
+            background: encoder.hardware ? 'rgba(34,197,94,0.25)' : 'rgba(255,255,255,0.12)',
+          }}>{encoder.hardware ? 'GPU' : 'CPU'}</span>
+        )}
       </div>
       <button style={btn} disabled={stopping} onClick={() => invoke('pause_recording', { paused: !paused }).then(() => setPaused(!paused)).catch(() => {})}>
         {paused ? `▶ ${L.resume}` : `❚❚ ${L.pause}`}

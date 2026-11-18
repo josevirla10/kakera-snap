@@ -129,7 +129,7 @@ export interface ToolbarActions {
   onCaptureWindow: () => void
   onCaptureScroll: () => void
   onRepeatRegion: () => void
-  onRecord: (what: 'screen' | 'window' | 'region') => void
+  onRecord: (what: 'screen' | 'window' | 'region' | 'windowList') => void
   isRecording: boolean
   onQuickSave: () => void
   onSaveAs: () => void
@@ -196,6 +196,7 @@ export function Toolbar({ actions: a, isCapturing, isSaving, hasScreenshot, stat
             items={[
               { label: t.recordScreen, onClick: () => a.onRecord('screen') },
               { label: t.recordWindow, onClick: () => a.onRecord('window') },
+              { label: t.recordWindowList, onClick: () => a.onRecord('windowList') },
               { label: t.recordRegion, shortcut: formatAccelerator(hotkeys.record, lang) || undefined, onClick: () => a.onRecord('region') },
             ]} />
         )}

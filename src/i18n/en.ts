@@ -426,6 +426,23 @@ export interface Strings {
   recAudioGifHint: string
   recFolder: string
   recOpenFolder: string
+  recMicDevice: string
+  recMicDefault: string
+  recMicVolume: string
+  recSystemVolume: string
+  recMeterHint: string
+  recMeterError: string
+  recEncoder: string
+  recHardware: string
+  recHardwareHint: string
+  recEncoderDetecting: string
+  recEncoderInUse: string
+  recEncoderGpu: string
+  recEncoderCpu: string
+  recEncoderUnknown: string
+  recordWindowList: string
+  recordWindowPickerTitle: string
+  windowMinimized: string
 }
 
 const en: Strings = {
@@ -845,6 +862,23 @@ const en: Strings = {
   recAudioGifHint: 'GIFs have no sound. Choose MP4 to record audio.',
   recFolder: 'Save recordings to',
   recOpenFolder: 'Show the video in its folder when the recording ends',
+  recMicDevice: 'Microphone',
+  recMicDefault: 'Windows default',
+  recMicVolume: 'Microphone volume',
+  recSystemVolume: 'System sound volume',
+  recMeterHint: 'Speak or play something: the bars show the level that will be recorded. Avoid red (it distorts).',
+  recMeterError: 'Can\'t open the sound device',
+  recEncoder: 'Video encoder',
+  recHardware: 'Use the graphics card (hardware acceleration)',
+  recHardwareHint: 'NVIDIA, AMD or Intel encode the video and the processor stays free. Turn it off only if a video comes out broken.',
+  recEncoderDetecting: 'Detecting encoder…',
+  recEncoderInUse: 'In use:',
+  recEncoderGpu: 'graphics card',
+  recEncoderCpu: 'processor (software)',
+  recEncoderUnknown: 'Couldn\'t detect the encoder (it will still record).',
+  recordWindowList: 'A window (from a list)…',
+  recordWindowPickerTitle: 'Choose the window to record',
+  windowMinimized: 'minimized',
 }
 
 export default en

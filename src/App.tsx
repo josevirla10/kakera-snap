@@ -39,13 +39,14 @@ import './App.css'
 
 function App() {
   const { t, lang } = useLanguage()
-  const { pickScreenColor, startRecording, captureFullscreen, captureRegion, captureRepeatRegion, captureScroll, saveToFile, quickSave, copyToClipboard } = useCapture(t)
+  const { pickScreenColor, startRecording, recordWindowById, captureFullscreen, captureRegion, captureRepeatRegion, captureScroll, saveToFile, quickSave, copyToClipboard } = useCapture(t)
   useTheme()
   useHistorySync()
   const { tabs, activeTabId, isCapturing, isSaving, isRecording, statusMessage, addTab, setStatus } = useEditorStore()
   const activeTab = tabs.find((tab) => tab.id === activeTabId) ?? null
   const stageRef = useRef<Konva.Stage>(null)
   const [showWindowPicker, setShowWindowPicker] = useState(false)
+  const [showRecordWindowPicker, setShowRecordWindowPicker] = useState(false)
   const [showNewCanvas, setShowNewCanvas] = useState(false)
   const [showFilters, setShowFilters] = useState(false)
   const [showHistory, setShowHistory] = useState(false)
@@ -497,7 +498,7 @@ function App() {
           onCaptureWindow: () => setShowWindowPicker(true),
           onCaptureScroll: captureScroll,
           onRepeatRegion: captureRepeatRegion,
-          onRecord: startRecording,
+          onRecord: (what) => { if (what === 'windowList') setShowRecordWindowPicker(true); else startRecording(what) },
           isRecording,
           onQuickSave: handleQuickSave,
           onSaveAs: handleSaveAs,
@@ -581,6 +582,10 @@ function App() {
 
       {showCombine && (
         <CombineModal busy={combining} onCombine={combineTabs} onClose={() => setShowCombine(false)} />
+      )}
+
+      {showRecordWindowPicker && (
+        <WindowPickerModal onClose={() => setShowRecordWindowPicker(false)} onPick={(win) => recordWindowById(win.id)} />
       )}
 
       {showWindowPicker && (

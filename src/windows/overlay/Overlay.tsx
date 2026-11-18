@@ -468,7 +468,8 @@ export function Overlay() {
         recordWindowHint: 'Hacé clic en la ventana que querés grabar. Esc cancela.' }
 
   // Loupe placement: bottom-right of the pointer, flipped near the edges.
-  const showLoupe = !!loupe && !pending
+  // The loupe is for precise pixels: useless when you just click a window.
+  const showLoupe = !!loupe && !pending && mode !== 'recordWindow'
   const loupeLeft = loupe ? (loupe.x + 20 + LOUPE > window.innerWidth ? loupe.x - 20 - LOUPE : loupe.x + 20) : 0
   const loupeTop = loupe ? (loupe.y + 20 + LOUPE + 40 > window.innerHeight ? loupe.y - 20 - LOUPE - 40 : loupe.y + 20) : 0
 

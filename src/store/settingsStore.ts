@@ -72,6 +72,13 @@ interface SettingsStore {
   recordFolder: string | null
   /** Show the new video in Explorer when a recording ends. */
   recordOpenFolder: boolean
+  /** Microphone device id; null = Windows default. */
+  recordMicDevice: string | null
+  /** Volumes in % (100 = unchanged, up to 200). */
+  recordMicVolume: number
+  recordSystemVolume: number
+  /** Use the graphics card's video encoder when there is one. */
+  recordHardware: boolean
   setMonitorSelection: (sel: MonitorSelection) => void
   setHideOnCapture: (hide: boolean) => void
   setFocusAfterCapture: (focus: boolean) => void
@@ -104,6 +111,10 @@ interface SettingsStore {
   setRecordAudio: (a: RecordAudio) => void
   setRecordFolder: (f: string | null) => void
   setRecordOpenFolder: (v: boolean) => void
+  setRecordMicDevice: (id: string | null) => void
+  setRecordMicVolume: (v: number) => void
+  setRecordSystemVolume: (v: number) => void
+  setRecordHardware: (v: boolean) => void
 }
 
 const STORAGE_KEY = 'kakera-snap-settings'
@@ -140,6 +151,10 @@ export const useSettingsStore = create<SettingsStore>()(
       recordAudio: 'none',
       recordFolder: null,
       recordOpenFolder: true,
+      recordMicDevice: null,
+      recordMicVolume: 100,
+      recordSystemVolume: 100,
+      recordHardware: true,
       setMonitorSelection: (sel) => set({ monitorSelection: sel }),
       setHideOnCapture: (hide) => set({ hideOnCapture: hide }),
       setFocusAfterCapture: (focus) => set({ focusAfterCapture: focus }),
@@ -178,6 +193,10 @@ export const useSettingsStore = create<SettingsStore>()(
       setRecordAudio: (a) => set({ recordAudio: a }),
       setRecordFolder: (f) => set({ recordFolder: f }),
       setRecordOpenFolder: (v) => set({ recordOpenFolder: v }),
+      setRecordMicDevice: (id) => set({ recordMicDevice: id }),
+      setRecordMicVolume: (v) => set({ recordMicVolume: v }),
+      setRecordSystemVolume: (v) => set({ recordSystemVolume: v }),
+      setRecordHardware: (v) => set({ recordHardware: v }),
       // GIF and video use different frame-rate ranges: keep the choice sensible when switching.
       setRecordFormat: (f) => set((st) => ({
         recordFormat: f,

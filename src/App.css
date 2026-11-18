@@ -1776,3 +1776,13 @@ body {
 .redact-row { display: flex; align-items: center; gap: 8px; font-size: 12px; }
 .redact-kind { min-width: 120px; color: var(--text-muted); }
 .redact-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.window-minimized {
+  margin-left: auto;
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  color: var(--text-muted);
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+}

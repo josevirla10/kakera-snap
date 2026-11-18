@@ -197,4 +197,6 @@ export interface WindowInfo {
   id: number
   title: string
   app_name: string
+  /** Only listed when recording (it gets restored when picked). */
+  minimized?: boolean
 }

@@ -803,3 +803,9 @@ kbd {
   font-family: ui-monospace, Consolas, monospace;
   color: var(--text-primary);
 }
+
+/* Recording: sound sources and level meters */
+.rec-source { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.rec-source .wm-select { width: 100%; }
+.rec-meter { height: 6px; border-radius: 3px; background: var(--bg-elevated); border: 1px solid var(--border); overflow: hidden; }
+.rec-meter-fill { height: 100%; transition: width 80ms linear; }
