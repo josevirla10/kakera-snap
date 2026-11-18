@@ -310,6 +310,94 @@ export interface Strings {
   // File dialog
   pngImageFilter: string
   defaultFilename: string
+  elementCopied: string
+  cutElement: string
+  duplicateElement: string
+  settingsRegionAction: string
+  settingsRegionActionMenu: string
+  settingsRegionActionEdit: string
+  settingsRegionActionCopy: string
+  settingsRegionActionHint: string
+  print: string
+  printFailed: string
+  unsavedTitle: string
+  unsavedQuitTitle: string
+  unsavedMessageOne: string
+  unsavedMessageMany: string
+  unsavedFolder: string
+  unsavedSave: string
+  unsavedSaveAll: string
+  unsavedSaveAs: string
+  unsavedDiscard: string
+  unsavedCancel: string
+  tabUnsaved: string
+  repeatRegion: string
+  repeatRegionHint: string
+  recordToggle: string
+  colorPickerTool: string
+  pinToScreen: string
+  pinToScreenHint: string
+  pinFailed: string
+  elementsCopied: string
+  multiSelected: string
+  deleteElements: string
+  alignLeft: string
+  alignHCenter: string
+  alignRight: string
+  alignTop: string
+  alignVMiddle: string
+  alignBottom: string
+  distributeH: string
+  distributeV: string
+  combineMenu: string
+  combineTitle: string
+  combineTabs: string
+  combineHorizontal: string
+  combineVertical: string
+  combineGrid: string
+  combineGap: string
+  combineColumns: string
+  combineAlign: string
+  combineCenter: string
+  combineAction: string
+  combining: string
+  combinedTabTitle: string
+  combineFailed: string
+  redactMenu: string
+  redactTitle: string
+  redactSearching: string
+  redactNone: string
+  redactOcrFailed: string
+  redactEmail: string
+  redactPhone: string
+  redactCard: string
+  redactIban: string
+  redactIp: string
+  redactUrl: string
+  redactId: string
+  redactStyleBlur: string
+  redactStyleBox: string
+  redactHint: string
+  redactApply: string
+  recordStart: string
+  recordStartHint: string
+  recordStop: string
+  recordSaved: string
+  recordDiscarded: string
+  recordFailed: string
+  settingsRecording: string
+  settingsRecordCursor: string
+  settingsRecordingHint: string
+  toolsMenu: string
+  rulerTool: string
+  protractorTool: string
+  colorCopied: string
+  colorPicked: string
+  exportAllPdf: string
+  pdfExporting: string
+  recordScreen: string
+  recordWindow: string
+  recordRegion: string
 }
 
 const en: Strings = {
@@ -613,6 +701,94 @@ const en: Strings = {
 
   pngImageFilter: 'PNG Image',
   defaultFilename: 'kakera-snap',
+  elementCopied: 'Element copied — Ctrl+V to paste',
+  cutElement: 'Cut element',
+  duplicateElement: 'Duplicate element',
+  settingsRegionAction: 'After selecting a region',
+  settingsRegionActionMenu: 'Ask',
+  settingsRegionActionEdit: 'Open in editor',
+  settingsRegionActionCopy: 'Copy only',
+  settingsRegionActionHint: '"Ask" shows Edit / Copy / Save under the selection (Enter, Ctrl+C, Ctrl+S).',
+  print: 'Print…',
+  printFailed: 'Could not print',
+  unsavedTitle: 'Unsaved changes',
+  unsavedQuitTitle: 'Quit Kakera Snap',
+  unsavedMessageOne: '"{name}" has changes that were not saved. Save it before closing?',
+  unsavedMessageMany: '{n} captures have changes that were not saved:',
+  unsavedFolder: 'Saved to:',
+  unsavedSave: 'Save',
+  unsavedSaveAll: 'Save all',
+  unsavedSaveAs: 'Save as…',
+  unsavedDiscard: 'Don\'t save',
+  unsavedCancel: 'Cancel',
+  tabUnsaved: 'Unsaved changes',
+  repeatRegion: 'Repeat last region',
+  repeatRegionHint: 'Capture the last selected region again',
+  recordToggle: 'Record screen (start / stop)',
+  colorPickerTool: 'Screen color picker',
+  pinToScreen: 'Pin to screen',
+  pinToScreenHint: 'Pin the image on screen, always on top',
+  pinFailed: 'Could not pin the image',
+  elementsCopied: '{n} elements copied — Ctrl+V to paste',
+  multiSelected: '{n} selected',
+  deleteElements: 'Delete',
+  alignLeft: 'Align left',
+  alignHCenter: 'Center horizontally',
+  alignRight: 'Align right',
+  alignTop: 'Align top',
+  alignVMiddle: 'Center vertically',
+  alignBottom: 'Align bottom',
+  distributeH: 'Space evenly (horizontal)',
+  distributeV: 'Space evenly (vertical)',
+  combineMenu: 'Combine tabs…',
+  combineTitle: 'Combine tabs',
+  combineTabs: 'Tabs to join (in this order)',
+  combineHorizontal: 'Side by side',
+  combineVertical: 'Stacked',
+  combineGrid: 'Grid',
+  combineGap: 'Spacing (px)',
+  combineColumns: 'Columns',
+  combineAlign: 'Alignment',
+  combineCenter: 'Center',
+  combineAction: 'Combine',
+  combining: 'Combining…',
+  combinedTabTitle: 'Combined',
+  combineFailed: 'Could not combine the tabs',
+  redactMenu: 'Hide sensitive data…',
+  redactTitle: 'Hide sensitive data',
+  redactSearching: 'Looking for sensitive data…',
+  redactNone: 'Nothing sensitive found. You can still blur areas by hand with the Blur tool.',
+  redactOcrFailed: 'Text recognition failed',
+  redactEmail: 'Email',
+  redactPhone: 'Phone',
+  redactCard: 'Card number',
+  redactIban: 'IBAN',
+  redactIp: 'IP address',
+  redactUrl: 'Link',
+  redactId: 'Number / ID',
+  redactStyleBlur: 'Blur',
+  redactStyleBox: 'Black box',
+  redactHint: 'Click a box in the preview to include or skip it. Each one becomes an element you can move or delete.',
+  redactApply: 'Hide ({n})',
+  recordStart: 'Record',
+  recordStartHint: 'Record the screen (MP4 or GIF)',
+  recordStop: 'Stop recording',
+  recordSaved: 'Recording saved:',
+  recordDiscarded: 'Recording discarded',
+  recordFailed: 'Recording failed',
+  settingsRecording: 'Screen recording',
+  settingsRecordCursor: 'Show the mouse pointer',
+  settingsRecordingHint: 'Saved to the quick-save folder. GIFs wider than 960 px are scaled down.',
+  toolsMenu: 'Tools',
+  rulerTool: 'On-screen ruler',
+  protractorTool: 'On-screen protractor',
+  colorCopied: 'Color copied:',
+  colorPicked: 'Color picked:',
+  exportAllPdf: 'Export all tabs to PDF…',
+  pdfExporting: 'Exporting PDF…',
+  recordScreen: 'Full screen',
+  recordWindow: 'A window…',
+  recordRegion: 'A selection…',
 }
 
 export default en

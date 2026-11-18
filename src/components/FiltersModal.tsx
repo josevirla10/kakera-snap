@@ -1,3 +1,4 @@
+import { useDraggableModal } from '../hooks/useDraggableModal'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useEditorStore } from '../store/editorStore'
 import { useLanguage } from '../context/LanguageContext'
@@ -43,6 +44,7 @@ interface FiltersModalProps {
 }
 
 export function FiltersModal({ tabId, onClose }: FiltersModalProps) {
+  const drag = useDraggableModal(onClose)
   const { t } = useLanguage()
   const tab = useEditorStore((s) => s.tabs.find((tb) => tb.id === tabId))
   const replaceScreenshot = useEditorStore((s) => s.replaceScreenshot)
@@ -111,9 +113,9 @@ export function FiltersModal({ tabId, onClose }: FiltersModalProps) {
   }
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal filters-modal" onClick={(e) => e.stopPropagation()}>
-        <div className="modal-header">
+    <div className="modal-backdrop" {...drag.backdropProps}>
+      <div className="modal filters-modal" style={drag.modalStyle}>
+        <div className="modal-header" {...drag.headerProps}>
           <span className="modal-title">{t.filtersTitle}</span>
           <button className="modal-close" onClick={onClose}>×</button>
         </div>

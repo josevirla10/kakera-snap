@@ -11,13 +11,18 @@ const ICONS = {
   capture: <><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 21h8M12 18v3"/></>,
   region: <><path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3"/><rect x="8" y="8" width="8" height="8" rx="1"/></>,
   window: <><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/><path d="M6.5 6.5h.01M9 6.5h.01"/></>,
+  repeat: <><path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M8 21H5a2 2 0 0 1-2-2v-3"/><path d="M21 13a6 6 0 0 1-10.5 4"/><path d="M21 19v-6h-6"/></>,
   scroll: <><rect x="6" y="3" width="12" height="18" rx="2"/><path d="M12 8v8M9.5 13.5L12 16l2.5-2.5"/></>,
+  record: <><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4" fill="currentColor"/></>,
+  stop: <><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></>,
   timer: <><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9.5 2h5"/></>,
   save: <><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17,21 17,13 7,13 7,21"/><polyline points="7,3 7,8 15,8"/></>,
   copy: <><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></>,
+  pin: <><path d="M12 17v5"/><path d="M9 10.76V6h6v4.76l2 3.24H7z"/><path d="M8 3h8"/></>,
   paste: <><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/></>,
   undo: <><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></>,
   redo: <><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></>,
+  tools: <><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></>,
   image: <><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></>,
 }
 
@@ -70,7 +75,14 @@ function ToolbarMenu({ style, icon, label, items, disabled }: {
   style: ToolbarStyle; icon: React.ReactNode; label: string; items: MenuItem[]; disabled?: boolean
 }) {
   const [open, setOpen] = useState(false)
+  const [pos, setPos] = useState({ top: 0, left: 0 })
   const ref = useRef<HTMLDivElement>(null)
+
+  const toggle = () => {
+    const r = ref.current?.getBoundingClientRect()
+    if (r) setPos({ top: r.bottom + 4, left: Math.max(4, Math.min(r.left, window.innerWidth - 236)) })
+    setOpen((v) => !v)
+  }
 
   useEffect(() => {
     if (!open) return
@@ -83,13 +95,13 @@ function ToolbarMenu({ style, icon, label, items, disabled }: {
 
   return (
     <div className="toolbar-menu" ref={ref}>
-      <button className="btn" onClick={() => setOpen((v) => !v)} disabled={disabled} title={label} aria-haspopup="menu" aria-expanded={open}>
+      <button className="btn" onClick={toggle} disabled={disabled} title={label} aria-haspopup="menu" aria-expanded={open}>
         {style !== 'text' && <Svg icon={icon} />}
         {style !== 'icons' && <span>{label}</span>}
         <span className="btn-caret">▾</span>
       </button>
       {open && (
-        <div className="toolbar-menu-list" role="menu">
+        <div className="toolbar-menu-list" role="menu" style={{ top: pos.top, left: pos.left }}>
           {items.map((it) => (
             <button
               key={it.label}
@@ -116,15 +128,23 @@ export interface ToolbarActions {
   onCaptureRegion: () => void
   onCaptureWindow: () => void
   onCaptureScroll: () => void
+  onRepeatRegion: () => void
+  onRecord: (what: 'screen' | 'window' | 'region') => void
+  isRecording: boolean
   onQuickSave: () => void
   onSaveAs: () => void
   onSaveProject: () => void
+  onPrint: () => void
+  onExportAllPdf: () => void
   onCopy: () => void
   onPaste: () => void
+  onPin: () => void
   onUndo: () => void
   onRedo: () => void
   canUndo: boolean
   canRedo: boolean
+  /** "Tools" menu (desktop tools: color picker, ruler, protractor). */
+  toolsMenu: MenuItem[]
   /** "Image" menu; entries without a handler are hidden. */
   imageMenu: (MenuItem | null)[]
 }
@@ -162,10 +182,23 @@ export function Toolbar({ actions: a, isCapturing, isSaving, hasScreenshot, stat
           onClick={a.onCapture} disabled={isCapturing} />
         <ActionButton style={style} icon={ICONS.region} label={t.captureRegion} hint={withKey(t.captureRegion, hotkeys.region)}
           onClick={a.onCaptureRegion} disabled={isCapturing} />
+        <ActionButton style="icons" icon={ICONS.repeat} label={t.repeatRegion} hint={withKey(t.repeatRegionHint, hotkeys.repeatRegion)}
+          onClick={a.onRepeatRegion} disabled={isCapturing} />
         <ActionButton style={style} icon={ICONS.window} label={t.captureWindow} hint={t.captureWindow}
           onClick={a.onCaptureWindow} disabled={isCapturing} />
         <ActionButton style={style} icon={ICONS.scroll} label={t.captureScroll} hint={t.captureScrollHint}
           onClick={a.onCaptureScroll} disabled={isCapturing} />
+        {a.isRecording ? (
+          <ActionButton style={style} icon={ICONS.stop} label={t.recordStop}
+            hint={withKey(t.recordStop, hotkeys.record)} onClick={() => a.onRecord('region')} />
+        ) : (
+          <ToolbarMenu style={style} icon={ICONS.record} label={t.recordStart} disabled={isCapturing}
+            items={[
+              { label: t.recordScreen, onClick: () => a.onRecord('screen') },
+              { label: t.recordWindow, onClick: () => a.onRecord('window') },
+              { label: t.recordRegion, shortcut: formatAccelerator(hotkeys.record, lang) || undefined, onClick: () => a.onRecord('region') },
+            ]} />
+        )}
         <ActionButton style="icons" icon={ICONS.timer} label={t.captureTimer}
           hint={`${t.captureTimer}: ${delay ? `${delay} s` : t.captureTimerOff} — ${t.captureTimerHint}`}
           badge={delay ? `${delay}s` : undefined}
@@ -179,12 +212,16 @@ export function Toolbar({ actions: a, isCapturing, isSaving, hasScreenshot, stat
             { label: t.quickSave, shortcut: 'Ctrl+S', onClick: a.onQuickSave },
             { label: t.saveAs, shortcut: 'Ctrl+Shift+S', onClick: a.onSaveAs },
             { label: t.saveProject, onClick: a.onSaveProject },
+            { label: t.exportAllPdf, onClick: a.onExportAllPdf },
+            { label: t.print, shortcut: 'Ctrl+P', onClick: a.onPrint },
           ]} />
         <ActionButton style={style} icon={ICONS.copy} label={t.copy} hint={t.copy} onClick={a.onCopy} disabled={!hasScreenshot} />
+        <ActionButton style="icons" icon={ICONS.pin} label={t.pinToScreen} hint={`${t.pinToScreenHint} (Ctrl+T)`} onClick={a.onPin} disabled={!hasScreenshot} />
         <ActionButton style={style} icon={ICONS.paste} label={t.paste} hint={`${t.paste} (Ctrl+V)`} onClick={a.onPaste} />
         <span className="toolbar-sep" />
         <ToolbarMenu style={style} icon={ICONS.image} label={t.imageMenu} disabled={!hasScreenshot}
           items={a.imageMenu.filter((i): i is MenuItem => !!i)} />
+        <ToolbarMenu style={style} icon={ICONS.tools} label={t.toolsMenu} items={a.toolsMenu} />
       </div>
       {statusMessage && <span className="status-message">{statusMessage}</span>}
       <div className="toolbar-spacer" />

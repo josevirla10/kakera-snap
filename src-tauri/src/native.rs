@@ -134,9 +134,29 @@ pub fn ocr_languages() -> Result<Vec<OcrLanguage>, String> {
         .collect())
 }
 
+/// A recognized word and its box, in the pixels of the image given to the engine.
+#[derive(serde::Serialize, Clone)]
+pub struct OcrWord {
+    pub text: String,
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
 /// Recognizes text in a PNG. `lang` is a BCP-47 tag ("es", "en-US"); None uses
 /// the user's profile languages. Lines are joined with newlines.
 pub fn ocr(png: &[u8], lang: Option<String>) -> Result<String, String> {
+    let lines = ocr_lines(png, lang)?;
+    Ok(lines
+        .iter()
+        .map(|l| l.iter().map(|w| w.text.as_str()).collect::<Vec<_>>().join(" "))
+        .collect::<Vec<_>>()
+        .join("\n"))
+}
+
+/// Like `ocr`, but keeps each word's position: one Vec of words per line.
+pub fn ocr_lines(png: &[u8], lang: Option<String>) -> Result<Vec<Vec<OcrWord>>, String> {
     use windows::core::HSTRING;
     use windows::Globalization::Language;
     use windows::Graphics::Imaging::{BitmapDecoder, BitmapPixelFormat, SoftwareBitmap};
@@ -144,7 +164,7 @@ pub fn ocr(png: &[u8], lang: Option<String>) -> Result<String, String> {
     use windows::Storage::Streams::{DataWriter, InMemoryRandomAccessStream};
 
     init_winrt();
-    let run = || -> windows::core::Result<String> {
+    let run = || -> windows::core::Result<Vec<Vec<OcrWord>>> {
         let stream = InMemoryRandomAccessStream::new()?;
         let writer = DataWriter::CreateDataWriter(&stream)?;
         writer.WriteBytes(png)?;
@@ -162,9 +182,14 @@ pub fn ocr(png: &[u8], lang: Option<String>) -> Result<String, String> {
         let result = engine.RecognizeAsync(&bitmap)?.get()?;
         let mut lines = Vec::new();
         for line in result.Lines()? {
-            lines.push(line.Text()?.to_string());
+            let mut words = Vec::new();
+            for word in line.Words()? {
+                let r = word.BoundingRect()?;
+                words.push(OcrWord { text: word.Text()?.to_string(), x: r.X, y: r.Y, w: r.Width, h: r.Height });
+            }
+            lines.push(words);
         }
-        Ok(lines.join("\n"))
+        Ok(lines)
     };
     run().map_err(|e| {
         let msg = e.message().to_string();
@@ -206,5 +231,84 @@ pub fn scroll_at(x: i32, y: i32, notches: i32) {
             },
         };
         SendInput(&[input], std::mem::size_of::<INPUT>() as i32);
+    }
+}
+
+// ── Window rectangles (region overlay snapping) ──────────────────────────────
+
+/// A visible top-level window's frame in physical screen pixels.
+#[derive(Clone, Copy)]
+pub struct WinRect {
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+}
+
+/// Visible top-level windows, topmost first, with their real frame (the DWM
+/// extended frame bounds: title bar included, invisible resize borders excluded).
+/// Skips windows of `skip_pid` (our own), minimized, cloaked and empty ones.
+pub fn visible_windows(skip_pid: u32) -> Vec<WinRect> {
+    use windows::core::BOOL;
+    use windows::Win32::Foundation::{HWND, LPARAM, RECT};
+    use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
+    };
+
+    unsafe extern "system" fn collect(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        let list = &mut *(lparam.0 as *mut Vec<HWND>);
+        list.push(hwnd);
+        BOOL(1)
+    }
+
+    let mut hwnds: Vec<HWND> = Vec::new();
+    unsafe {
+        let _ = EnumWindows(Some(collect), LPARAM(&mut hwnds as *mut _ as isize));
+    }
+
+    let mut out = Vec::new();
+    for hwnd in hwnds {
+        unsafe {
+            if !IsWindowVisible(hwnd).as_bool() || IsIconic(hwnd).as_bool() {
+                continue;
+            }
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(hwnd, Some(&mut pid));
+            if pid == skip_pid {
+                continue;
+            }
+            let mut cloaked = 0u32;
+            if DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &mut cloaked as *mut _ as *mut _, 4).is_ok() && cloaked != 0 {
+                continue;
+            }
+            let mut r = RECT::default();
+            if DwmGetWindowAttribute(
+                hwnd,
+                DWMWA_EXTENDED_FRAME_BOUNDS,
+                &mut r as *mut _ as *mut _,
+                std::mem::size_of::<RECT>() as u32,
+            )
+            .is_err()
+            {
+                continue;
+            }
+            let (w, h) = (r.right - r.left, r.bottom - r.top);
+            if w < 8 || h < 8 {
+                continue;
+            }
+            out.push(WinRect { x: r.left, y: r.top, w, h });
+        }
+    }
+    out
+}
+
+/// Keeps a window out of screenshots and recordings (Windows 10 2004+; older
+/// versions just ignore it). Used for the recording frame and controls.
+pub fn exclude_from_capture(hwnd: isize) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE};
+    unsafe {
+        let _ = SetWindowDisplayAffinity(HWND(hwnd as *mut core::ffi::c_void), WDA_EXCLUDEFROMCAPTURE);
     }
 }

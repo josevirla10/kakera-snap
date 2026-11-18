@@ -12,10 +12,10 @@ import type { Strings } from '../i18n'
 type CaptureType = 'fullscreen' | 'region' | 'window'
 
 export const FORMAT_EXTENSIONS: Record<ExportFormat, string[]> = {
-  png: ['png'], jpg: ['jpg', 'jpeg'], webp: ['webp'], bmp: ['bmp'], tiff: ['tiff', 'tif'], gif: ['gif'],
+  png: ['png'], jpg: ['jpg', 'jpeg'], webp: ['webp'], bmp: ['bmp'], tiff: ['tiff', 'tif'], gif: ['gif'], pdf: ['pdf'],
 }
 const FORMAT_LABELS: Record<ExportFormat, string> = {
-  png: 'PNG', jpg: 'JPEG', webp: 'WebP', bmp: 'BMP', tiff: 'TIFF', gif: 'GIF',
+  png: 'PNG', jpg: 'JPEG', webp: 'WebP', bmp: 'BMP', tiff: 'TIFF', gif: 'GIF', pdf: 'PDF',
 }
 
 async function loadImage(dataUrl: string): Promise<HTMLImageElement> {
@@ -24,9 +24,9 @@ async function loadImage(dataUrl: string): Promise<HTMLImageElement> {
   return new Promise((resolve) => { img.onload = () => resolve(img) })
 }
 
-async function addTabFromUrl(dataUrl: string, captureType: CaptureType = 'fullscreen') {
+async function addTabFromUrl(dataUrl: string, captureType: CaptureType = 'fullscreen'): Promise<string> {
   const img = await loadImage(dataUrl)
-  useEditorStore.getState().addTab(
+  return useEditorStore.getState().addTab(
     { dataUrl, width: img.naturalWidth, height: img.naturalHeight, capturedAt: new Date() },
     captureType,
   )
@@ -113,6 +113,10 @@ export function useCapture(t: Strings) {
       for (const url of dataUrls) {
         try {
           const path = await quickSaveDataUrl(url)
+          // That tab's content is on disk now: closing it needn't ask.
+          const { tabs, markSaved } = useEditorStore.getState()
+          const tab = tabs.find((t) => t.screenshot.dataUrl === url && t.annotations.length === 0)
+          if (tab) markSaved(tab.id)
           flash(`${t.savedTo} ${path}`, 4000)
           if (notifyOnCapture) notify(t.notifySaved, path)
         } catch (err) {
@@ -132,6 +136,41 @@ export function useCapture(t: Strings) {
       await afterCapture([event.payload])
     })
     return () => { unlistenPromise.then((fn) => fn()) }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [setCapturing, t])
+
+  // Region overlay: "Copy" (clipboard only), "Save" (quick-save only) or cancelled.
+  // No tab is opened; the window only comes back if it hid for the capture.
+  useEffect(() => {
+    const endWithoutTab = async () => {
+      if (regionHidByUs) await getCurrentWebviewWindow().show().catch(() => {})
+      regionHidByUs = false
+      setCapturing(false)
+    }
+    const subs = [
+      listen<string | null>('region-copied', async (event) => {
+        await endWithoutTab()
+        if (event.payload) { flash(`${t.copyFailed}: ${event.payload}`, 4000); return }
+        flash(t.copiedToClipboard, 2000)
+        if (useSettingsStore.getState().notifyOnCapture) notify(t.notifyCaptured, t.notifyCapturedCopied)
+      }),
+      listen<string>('region-save', async (event) => {
+        await endWithoutTab()
+        try {
+          const path = await quickSaveDataUrl(event.payload)
+          flash(`${t.savedTo} ${path}`, 4000)
+          if (useSettingsStore.getState().notifyOnCapture) notify(t.notifySaved, path)
+        } catch (err) {
+          flash(`${t.saveFailed}: ${err}`, 4000)
+        }
+      }),
+      listen('region-cancelled', () => { endWithoutTab() }),
+      listen<string | null>('region-pinned', async (event) => {
+        await endWithoutTab()
+        if (event.payload) flash(`${t.pinFailed}: ${event.payload}`, 4000)
+      }),
+    ]
+    return () => { subs.forEach((p) => p.then((fn) => fn())) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [setCapturing, t])
 
@@ -170,6 +209,27 @@ export function useCapture(t: Strings) {
     }
   }
 
+  /** Captures the same desktop rectangle as the last region selection (or asks for one). */
+  const captureRepeatRegion = async () => {
+    const rect = useSettingsStore.getState().lastRegion
+    if (!rect) { captureRegion(); return }
+    setCapturing(true)
+    let hidByUs = false
+    let url: string | null = null
+    try {
+      hidByUs = await hideMainIfEnabled()
+      await waitCaptureDelay()
+      url = await invoke<string>('capture_rect', { rect, cursor: useSettingsStore.getState().includeCursor })
+      await addTabFromUrl(url, 'region')
+    } catch (err) {
+      setStatus(`${t.captureFailed}: ${err}`)
+    } finally {
+      await restoreMain(hidByUs).catch(() => {})
+      setCapturing(false)
+    }
+    if (url) await afterCapture([url])
+  }
+
   // Scroll capture, step 1: pick the area (region overlay in "scroll" mode).
   const captureScroll = async () => {
     setCapturing(true)
@@ -185,12 +245,111 @@ export function useCapture(t: Strings) {
     }
   }
 
-  // Step 2: Rust scrolls the area and stitches the frames.
+  /** Screen color picker: a frozen overlay where a click copies the pixel's color. */
+  const pickScreenColor = async () => {
+    setCapturing(true)
+    try {
+      regionHidByUs = await hideMainIfEnabled()
+      await invoke('open_region_selector', { cursor: false, mode: 'picker' })
+    } catch (err) {
+      setStatus(`${t.captureFailed}: ${err}`)
+      if (regionHidByUs) await getCurrentWebviewWindow().show().catch(() => {})
+      regionHidByUs = false
+      setCapturing(false)
+    }
+  }
+
   useEffect(() => {
-    const unlisten = listen<{ x: number; y: number; w: number; h: number }>('region-selected', async (event) => {
+    const un = listen<{ color: string; copied: boolean }>('color-picked', async (event) => {
+      if (regionHidByUs) await getCurrentWebviewWindow().show().catch(() => {})
+      regionHidByUs = false
+      setCapturing(false)
+      const { color, copied } = event.payload
+      // Also becomes the drawing color, ready to use in the editor.
+      useEditorStore.getState().setActiveColor(color)
+      flash(`${copied ? t.colorCopied : t.colorPicked} ${color}`, 4000)
+      if (useSettingsStore.getState().notifyOnCapture) notify(copied ? t.colorCopied : t.colorPicked, color)
+    })
+    return () => { un.then((fn) => fn()) }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [t])
+
+  /** Records a desktop rectangle (physical pixels) with the settings' format/fps/cursor. */
+  const beginRecording = async (rect: { x: number; y: number; w: number; h: number }) => {
+    setCapturing(false)
+    const { saveFolder, filenamePattern, recordFormat, recordFps, recordCursor } = useSettingsStore.getState()
+    try {
+      await invoke('start_recording', {
+        rect, format: recordFormat, fps: recordFps, cursor: recordCursor,
+        folder: saveFolder, baseName: buildFileName(filenamePattern),
+      })
+      useEditorStore.getState().setRecording(true)
+    } catch (err) {
+      flash(`${t.recordFailed}: ${err}`, 6000)
+      if (regionHidByUs) await getCurrentWebviewWindow().show().catch(() => {})
+      regionHidByUs = false
+    }
+  }
+
+  /**
+   * Starts a recording of the whole screen (the monitor chosen in Settings), a
+   * window (click it) or a selection (drag) — or stops the one running.
+   */
+  const startRecording = async (what: 'screen' | 'window' | 'region' = 'region') => {
+    if (await invoke<boolean>('is_recording').catch(() => false)) {
+      await invoke('stop_recording', { discard: false }).catch((err) => flash(`${t.recordFailed}: ${err}`, 4000))
+      return
+    }
+    setCapturing(true)
+    try {
+      regionHidByUs = await hideMainIfEnabled()
+      await waitCaptureDelay()
+      if (what === 'screen') {
+        const monitors = await invoke<{ index: number; x: number; y: number; width: number; height: number; is_primary: boolean }[]>('get_monitors')
+        const sel = useSettingsStore.getState().monitorSelection
+        const m = (sel.type === 'index' ? monitors.find((mo) => mo.index === sel.index) : undefined)
+          ?? monitors.find((mo) => mo.is_primary) ?? monitors[0]
+        if (!m) throw new Error('No monitor found')
+        await beginRecording({ x: m.x, y: m.y, w: m.width, h: m.height })
+        return
+      }
+      await invoke('open_region_selector', { cursor: false, mode: what === 'window' ? 'recordWindow' : 'record' })
+    } catch (err) {
+      setStatus(`${t.recordFailed}: ${err}`)
+      if (regionHidByUs) await getCurrentWebviewWindow().show().catch(() => {})
+      regionHidByUs = false
+      setCapturing(false)
+    }
+  }
+
+  // Recording finished (stopped from the control bar, the toolbar or the hotkey).
+  useEffect(() => {
+    const un = listen<{ path: string | null; discarded: boolean; error: string | null }>('recording-finished', async (event) => {
+      useEditorStore.getState().setRecording(false)
+      if (regionHidByUs) await getCurrentWebviewWindow().show().catch(() => {})
+      regionHidByUs = false
+      const { path, discarded, error } = event.payload
+      if (error) { flash(`${t.recordFailed}: ${error}`, 6000); return }
+      if (discarded || !path) { flash(t.recordDiscarded, 2500); return }
+      flash(`${t.recordSaved} ${path}`, 6000)
+      notify(t.recordSaved, path)
+      if (useSettingsStore.getState().focusAfterCapture) invoke('reveal_path', { path }).catch(() => {})
+    })
+    return () => { un.then((fn) => fn()) }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [t])
+
+  // Step 2: the area was picked. Scroll mode: Rust scrolls and stitches. Record mode: start recording.
+  useEffect(() => {
+    const unlisten = listen<{ rect: { x: number; y: number; w: number; h: number }; mode: string }>('region-selected', async (event) => {
+      const { rect, mode } = event.payload
+      if (mode === 'record' || mode === 'recordWindow') {
+        await beginRecording(rect)
+        return
+      }
       let url: string | null = null
       try {
-        url = await invoke<string>('scroll_capture', { rect: event.payload })
+        url = await invoke<string>('scroll_capture', { rect })
         await addTabFromUrl(url, 'region')
       } catch (err) {
         setStatus(`${t.captureFailed}: ${err}`)
@@ -238,13 +397,16 @@ export function useCapture(t: Strings) {
       listen('hotkey-fullscreen', () => { captureFullscreen() }),
       listen('hotkey-window', () => { captureActiveWindow() }),
       listen('hotkey-region', () => { captureRegion() }),
+      listen('hotkey-repeatRegion', () => { captureRepeatRegion() }),
+      listen('hotkey-record', () => { startRecording('region') }),
+      listen('hotkey-colorPicker', () => { pickScreenColor() }),
     ]
     return () => { subs.forEach((p) => p.then((fn) => fn())) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [setCapturing, setStatus, t])
 
-  /** "Save as…": always asks where and in which format. */
-  const saveToFile = async (dataUrl: string) => {
+  /** "Save as…": always asks where and in which format. True if it was saved. */
+  const saveToFile = async (dataUrl: string): Promise<boolean> => {
     setSaving(true)
     try {
       const { exportFormat, jpegQuality, setExportFormat } = useSettingsStore.getState()
@@ -260,24 +422,29 @@ export function useCapture(t: Strings) {
         const used = EXPORT_FORMATS.find((f) => FORMAT_EXTENSIONS[f].includes(ext))
         if (used) setExportFormat(used)
         flash(t.savedSuccessfully, 2000)
+        return true
       }
+      return false
     } catch (err) {
       console.error('Save failed:', err)
       setStatus(`${t.saveFailed}: ${err}`)
+      return false
     } finally {
       setSaving(false)
     }
   }
 
-  /** Ctrl+S: straight into the quick-save folder, no dialog. */
-  const quickSave = async (dataUrl: string) => {
+  /** Ctrl+S: straight into the quick-save folder, no dialog. True if it was saved. */
+  const quickSave = async (dataUrl: string): Promise<boolean> => {
     setSaving(true)
     try {
       const path = await quickSaveDataUrl(dataUrl)
       flash(`${t.savedTo} ${path}`, 4000)
+      return true
     } catch (err) {
       console.error('Quick save failed:', err)
       setStatus(`${t.saveFailed}: ${err}`)
+      return false
     } finally {
       setSaving(false)
     }
@@ -293,5 +460,5 @@ export function useCapture(t: Strings) {
     }
   }
 
-  return { captureFullscreen, captureRegion, captureActiveWindow, captureScroll, saveToFile, quickSave, copyToClipboard }
+  return { pickScreenColor, startRecording, captureFullscreen, captureRegion, captureRepeatRegion, captureActiveWindow, captureScroll, saveToFile, quickSave, copyToClipboard }
 }

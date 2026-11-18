@@ -141,6 +141,8 @@ export function Settings() {
     captureDelay, setCaptureDelay, copyAfterCapture, setCopyAfterCapture,
     saveAfterCapture, setSaveAfterCapture, historyEnabled, setHistoryEnabled,
     includeCursor, setIncludeCursor, notifyOnCapture, setNotifyOnCapture,
+    regionAction, setRegionAction,
+    recordFormat, setRecordFormat, recordFps, setRecordFps, recordCursor, setRecordCursor,
   } = useSettingsStore()
   const [monitors, setMonitors] = useState<MonitorInfo[]>([])
   const [tab, setTab] = useState<TabId>(readSavedTab)
@@ -290,6 +292,37 @@ export function Settings() {
                     <span className="monitor-meta">{t.settingsFocusAfterCaptureHint}</span>
                   </span>
                 </label>
+              </div>
+
+              <div className="field">
+                <label className="field-label">{t.settingsRegionAction}</label>
+                <div className="wm-segmented">
+                  {([['menu', t.settingsRegionActionMenu], ['edit', t.settingsRegionActionEdit], ['copy', t.settingsRegionActionCopy]] as const).map(([value, label]) => (
+                    <button key={value} className={regionAction === value ? 'active' : ''} onClick={() => setRegionAction(value)}>
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <span className="monitor-meta">{t.settingsRegionActionHint}</span>
+              </div>
+
+              <div className="field">
+                <label className="field-label">{t.settingsRecording}</label>
+                <div className="wm-segmented">
+                  {(['mp4', 'gif'] as const).map((f) => (
+                    <button key={f} className={recordFormat === f ? 'active' : ''} onClick={() => setRecordFormat(f)}>{f.toUpperCase()}</button>
+                  ))}
+                </div>
+                <div className="wm-segmented" style={{ marginTop: 6 }}>
+                  {[10, 15, 30].map((fps) => (
+                    <button key={fps} className={recordFps === fps ? 'active' : ''} onClick={() => setRecordFps(fps)}>{fps} fps</button>
+                  ))}
+                </div>
+                <label className="radio-option">
+                  <input type="checkbox" checked={recordCursor} onChange={(e) => setRecordCursor(e.target.checked)} />
+                  <span>{t.settingsRecordCursor}</span>
+                </label>
+                <span className="monitor-meta">{t.settingsRecordingHint}</span>
               </div>
 
               <div className="field">

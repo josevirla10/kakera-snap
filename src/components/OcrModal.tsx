@@ -1,3 +1,4 @@
+import { useDraggableModal } from '../hooks/useDraggableModal'
 import { useEffect, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { useLanguage } from '../context/LanguageContext'
@@ -24,6 +25,7 @@ interface OcrModalProps {
  * The result is editable and copied to the clipboard automatically.
  */
 export function OcrModal({ dataUrl, onClose }: OcrModalProps) {
+  const drag = useDraggableModal(onClose)
   const { t } = useLanguage()
   const [languages, setLanguages] = useState<OcrLanguage[]>([])
   const [lang, setLang] = useState(savedLang)
@@ -71,9 +73,9 @@ export function OcrModal({ dataUrl, onClose }: OcrModalProps) {
   const copy = () => navigator.clipboard.writeText(text).then(() => setCopied(true)).catch(() => {})
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal ocr-modal" onClick={(e) => e.stopPropagation()}>
-        <div className="modal-header">
+    <div className="modal-backdrop" {...drag.backdropProps}>
+      <div className="modal ocr-modal" style={drag.modalStyle}>
+        <div className="modal-header" {...drag.headerProps}>
           <span className="modal-title">{t.ocrTitle}</span>
           <button className="modal-close" onClick={onClose}>×</button>
         </div>

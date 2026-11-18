@@ -66,6 +66,9 @@ export function HotkeySettings() {
     fullscreen: t.captureScreen,
     window: t.shortcutActiveWindow,
     region: t.captureRegion,
+    repeatRegion: t.repeatRegion,
+    record: t.recordToggle,
+    colorPicker: t.colorPickerTool,
   }
 
   const status = (action: HotkeyAction) => {

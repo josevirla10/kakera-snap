@@ -42,6 +42,23 @@ export interface AddTabOptions {
   annotations?: Annotation[]
   /** Reuse a history entry (reopening from history) instead of creating one. */
   historyId?: string
+  /**
+   * Whether the tab starts with nothing to save. Default: captures start
+   * unsaved; opened files, history entries and blank canvases start saved.
+   */
+  saved?: boolean
+}
+
+/** What a tab looked like when it was last saved (compared by reference). */
+export interface SavedState {
+  screenshot: string
+  annotations: Annotation[]
+}
+
+/** True when the tab has changes that were never saved to a file. */
+export function isTabDirty(tab: Tab): boolean {
+  const s = tab.savedState
+  return !s || s.screenshot !== tab.screenshot.dataUrl || s.annotations !== tab.annotations
 }
 
 export interface Tab {
@@ -57,6 +74,8 @@ export interface Tab {
   numberCounter: number
   history: HistorySnapshot[]
   future: HistorySnapshot[]
+  /** Last saved content; null = never saved. See isTabDirty. */
+  savedState: SavedState | null
 }
 
 interface EditorStore {
@@ -65,6 +84,8 @@ interface EditorStore {
   tabCounter: number
   isCapturing: boolean
   isSaving: boolean
+  /** A screen recording is running (toolbar shows "Stop"). */
+  isRecording: boolean
   statusMessage: string | null
 
   activeTool: ToolType
@@ -88,10 +109,14 @@ interface EditorStore {
 
   addTab: (screenshot: ScreenshotData, captureType: Tab['captureType'], opts?: AddTabOptions) => string
   closeTab: (id: string) => void
+  closeTabs: (ids: string[]) => void
+  /** Marks the tab's current content as saved (no unsaved-changes prompt for it). */
+  markSaved: (id: string) => void
   setActiveTab: (id: string) => void
 
   setCapturing: (v: boolean) => void
   setSaving: (v: boolean) => void
+  setRecording: (v: boolean) => void
   setStatus: (msg: string | null) => void
 
   setActiveTool: (tool: ToolType) => void
@@ -114,6 +139,10 @@ interface EditorStore {
   addAnnotation: (tabId: string, annotation: Annotation) => void
   updateAnnotation: (tabId: string, annotation: Annotation) => void
   deleteAnnotation: (tabId: string, id: string) => void
+  /** Group versions (several elements at once, a single undo step). */
+  addAnnotations: (tabId: string, annotations: Annotation[]) => void
+  updateAnnotations: (tabId: string, annotations: Annotation[]) => void
+  deleteAnnotations: (tabId: string, ids: string[]) => void
   nextNumberValue: (tabId: string) => number
   replaceScreenshot: (tabId: string, screenshot: ScreenshotData, annotations: Annotation[]) => void
   reorderAnnotation: (tabId: string, id: string, order: LayerOrder) => void
@@ -128,6 +157,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   tabCounter: 0,
   isCapturing: false,
   isSaving: false,
+  isRecording: false,
   statusMessage: null,
 
   activeTool: 'move',
@@ -153,6 +183,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     const annotations = opts.annotations ?? []
     // Keep numbering after the highest number badge already present.
     const maxNumber = annotations.reduce((m, a) => (a.type === 'number' ? Math.max(m, a.value) : m), 0)
+    const saved = opts.saved ?? (captureType === 'file' || captureType === 'blank' || !!opts.historyId)
     set((state) => ({
       tabs: [
         ...state.tabs,
@@ -167,6 +198,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
           numberCounter: maxNumber + 1,
           history: [],
           future: [],
+          savedState: saved ? { screenshot: screenshot.dataUrl, annotations } : null,
         },
       ],
       activeTabId: id,
@@ -185,9 +217,30 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     })
   },
 
+  closeTabs: (ids) => {
+    set((state) => {
+      const drop = new Set(ids)
+      const newTabs = state.tabs.filter((t) => !drop.has(t.id))
+      const keepActive = newTabs.some((t) => t.id === state.activeTabId)
+      return {
+        tabs: newTabs,
+        activeTabId: keepActive ? state.activeTabId : (newTabs[newTabs.length - 1]?.id ?? null),
+      }
+    })
+  },
+
+  markSaved: (id) => {
+    set((state) => ({
+      tabs: state.tabs.map((t) =>
+        t.id === id ? { ...t, savedState: { screenshot: t.screenshot.dataUrl, annotations: t.annotations } } : t,
+      ),
+    }))
+  },
+
   setActiveTab: (id) => set({ activeTabId: id }),
   setCapturing: (v) => set({ isCapturing: v }),
   setSaving: (v) => set({ isSaving: v }),
+  setRecording: (v) => set({ isRecording: v }),
   setStatus: (msg) => set({ statusMessage: msg }),
 
   setActiveTool: (tool) => set({ activeTool: tool, selectedId: null }),
@@ -246,6 +299,56 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
               history: [...t.history, { screenshot: t.screenshot, annotations: t.annotations }].slice(-MAX_HISTORY),
               future: [],
               annotations: t.annotations.filter((a) => a.id !== id),
+            }
+          : t,
+      ),
+    }))
+  },
+
+  addAnnotations: (tabId, list) => {
+    if (list.length === 0) return
+    set((state) => ({
+      tabs: state.tabs.map((t) =>
+        t.id === tabId
+          ? {
+              ...t,
+              history: [...t.history, { screenshot: t.screenshot, annotations: t.annotations }].slice(-MAX_HISTORY),
+              future: [],
+              annotations: [...t.annotations, ...list],
+            }
+          : t,
+      ),
+    }))
+  },
+
+  updateAnnotations: (tabId, list) => {
+    if (list.length === 0) return
+    const byId = new Map(list.map((a) => [a.id, a]))
+    set((state) => ({
+      tabs: state.tabs.map((t) =>
+        t.id === tabId
+          ? {
+              ...t,
+              history: [...t.history, { screenshot: t.screenshot, annotations: t.annotations }].slice(-MAX_HISTORY),
+              future: [],
+              annotations: t.annotations.map((a) => byId.get(a.id) ?? a),
+            }
+          : t,
+      ),
+    }))
+  },
+
+  deleteAnnotations: (tabId, ids) => {
+    if (ids.length === 0) return
+    const drop = new Set(ids)
+    set((state) => ({
+      tabs: state.tabs.map((t) =>
+        t.id === tabId
+          ? {
+              ...t,
+              history: [...t.history, { screenshot: t.screenshot, annotations: t.annotations }].slice(-MAX_HISTORY),
+              future: [],
+              annotations: t.annotations.filter((a) => !drop.has(a.id)),
             }
           : t,
       ),

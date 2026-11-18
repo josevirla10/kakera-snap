@@ -25,6 +25,7 @@ base64 = "0.22"
 fontdb = "0.23"
 tauri-plugin-autostart = "2"
 tauri-plugin-notification = "2"
+tauri-plugin-single-instance = "2"
 
 # Native Windows APIs: cursor drawing, OCR (Windows.Media.Ocr), scroll input.
 # Same major version xcap already pulls in, so nothing new gets compiled twice.
@@ -37,7 +38,11 @@ windows = { version = "0.61", features = [
   "Media_Ocr",
   "Storage_Streams",
   "Win32_Foundation",
+  "Win32_Graphics_Dwm",
   "Win32_Graphics_Gdi",
+  "Win32_Media_MediaFoundation",
+  "Win32_System_Com",
+  "Win32_System_DataExchange",
   "Win32_System_WinRT",
   "Win32_UI_Input_KeyboardAndMouse",
   "Win32_UI_WindowsAndMessaging",

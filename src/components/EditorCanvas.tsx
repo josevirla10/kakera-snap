@@ -11,6 +11,24 @@ import { useEditorStore } from '../store/editorStore'
 import { useLanguage } from '../context/LanguageContext'
 import type { Annotation, ArrowAnnotation, BlurAnnotation, DrawAnnotation, HighlightAnnotation, ImageAnnotation, NumberAnnotation, RectAnnotation, ShapeAnnotation, StampAnnotation, TextAnnotation, TextBoxAnnotation, SpotlightAnnotation, MagnifyAnnotation } from '../types'
 import { STAMPS_BY_ID, resolvePaint } from '../lib/stamps'
+import { setCanvasReady } from '../lib/canvasReady'
+import { createBlurredRegion } from '../lib/blur'
+
+/**
+ * Copied element (Ctrl+C / Ctrl+X). Lives outside the component so it survives
+ * switching tabs and can be pasted into another one. `seq` is the Windows
+ * clipboard counter at copy time: if anything else was copied since (an image
+ * from the browser, a crop...), Ctrl+V pastes that instead.
+ */
+const elementClip: { anns: Annotation[]; seq: number; offset: number } = { anns: [], seq: -1, offset: 0 }
+
+type Box = { x: number; y: number; width: number; height: number }
+type AlignMode = 'left' | 'hcenter' | 'right' | 'top' | 'vmiddle' | 'bottom' | 'hdistribute' | 'vdistribute'
+
+function isTypingTarget(): boolean {
+  const el = document.activeElement as HTMLElement | null
+  return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)
+}
 
 interface EditorCanvasProps {
   tabId: string
@@ -171,22 +189,6 @@ function extractRegionCanvas(src: HTMLImageElement, x: number, y: number, w: num
   return canvas
 }
 
-async function createBlurredRegion(
-  src: HTMLImageElement,
-  x: number, y: number, w: number, h: number,
-): Promise<string> {
-  const pw = Math.max(1, Math.round(w))
-  const ph = Math.max(1, Math.round(h))
-  const pad = 16
-  const canvas = document.createElement('canvas')
-  canvas.width = pw
-  canvas.height = ph
-  const ctx = canvas.getContext('2d')!
-  ctx.filter = 'blur(8px)'
-  ctx.drawImage(src, x - pad, y - pad, w + pad * 2, h + pad * 2, -pad, -pad, pw + pad * 2, ph + pad * 2)
-  return canvas.toDataURL()
-}
-
 export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, onSave }: EditorCanvasProps) {
   const [image, setImage] = useState<HTMLImageElement | null>(null)
   const [fitScale, setFitScale] = useState(1)
@@ -202,7 +204,10 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
   const [isPanning, setIsPanning] = useState(false)
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number } | null>(null)
   const [isDraggingAnn, setIsDraggingAnn] = useState(false)
-  const [dragPreview, setDragPreview] = useState<{ id: string; dx: number; dy: number } | null>(null)
+  const [dragPreview, setDragPreview] = useState<{ id: string; ids?: string[]; dx: number; dy: number } | null>(null)
+  // Multiple selection (2+ elements; `selectedId` is null meanwhile) and the rubber band drawing it.
+  const [multiIds, setMultiIds] = useState<string[]>([])
+  const [marquee, setMarquee] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null)
   const [resizePreview, setResizePreview] = useState<Annotation | null>(null)
   const [rotatePreview, setRotatePreview] = useState<{ id: string; rotation: number } | null>(null)
   const [textEditAnn, setTextEditAnn] = useState<TextAnnotation | null>(null)
@@ -235,19 +240,25 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
   const pasteImageRef = useRef<() => void>(() => {})
   const pasteClipboardAnnotationRef = useRef<() => void>(() => {})
   const pasteRef = useRef<() => void>(() => {})
+  const copyElementRef = useRef<() => void>(() => {})
+  const cutElementRef = useRef<() => void>(() => {})
+  const duplicateElementRef = useRef<() => void>(() => {})
+  const copySelectionRef = useRef<() => void>(() => {})
+  const cutSelectionRef = useRef<() => void>(() => {})
+  const onCopyRef = useRef<(() => void) | undefined>(undefined)
   // Eyedropper: the base image copied to a canvas once, for fast pixel reads.
   const sampleCtxRef = useRef<CanvasRenderingContext2D | null>(null)
   const [pickerHover, setPickerHover] = useState<{ x: number; y: number; color: string } | null>(null)
 
   // Crop/filters replace the image: the eyedropper must read the new one.
   useEffect(() => { sampleCtxRef.current = null }, [image])
-  const clipboardAnnotationRef = useRef<Annotation | null>(null)
-  const clipboardPasteOffsetRef = useRef(0)
   const skipToolResetRef = useRef(false)
   const annDragRef = useRef<{
     annId: string; originAnn: Annotation
     startImgX: number; startImgY: number
     lastDx: number; lastDy: number
+    /** Dragging a multiple selection: every element's original state. */
+    group?: Annotation[]
   } | null>(null)
   const resizeDragRef = useRef<{
     annId: string; originAnn: Annotation; handle: string
@@ -382,7 +393,7 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
       if (drag) {
         drag.lastDx = imgX - drag.startImgX
         drag.lastDy = imgY - drag.startImgY
-        setDragPreview({ id: drag.annId, dx: drag.lastDx, dy: drag.lastDy })
+        setDragPreview({ id: drag.annId, ids: drag.group?.map((a) => a.id), dx: drag.lastDx, dy: drag.lastDy })
         return
       }
 
@@ -426,6 +437,13 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
       setIsDraggingAnn(false)
       setDragPreview(null)
       if (Math.abs(drag.lastDx) < 1 && Math.abs(drag.lastDy) < 1) return
+      if (drag.group) {
+        useEditorStore.getState().updateAnnotations(
+          tabIdRef.current,
+          drag.group.map((a) => applyMoveDelta(a, drag.lastDx, drag.lastDy)),
+        )
+        return
+      }
       useEditorStore.getState().updateAnnotation(
         tabIdRef.current,
         applyMoveDelta(drag.originAnn, drag.lastDx, drag.lastDy),
@@ -521,11 +539,24 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') { setDrawing(null); setFreehand(null); setCropRect(null); cancelText(); setCtxMenu(null); textboxCommittedRef.current = true; setTextboxSession(null) }
       if (e.key === 'Enter' && activeTool === 'crop' && cropRectRef.current) { e.preventDefault(); applyCropRef.current() }
-      if ((e.key === 'Delete' || e.key === 'Backspace') && selectedId && activeTool === 'select') {
-        const tag = (document.activeElement as HTMLElement)?.tagName
-        if (tag === 'INPUT' || tag === 'TEXTAREA') return
-        deleteAnnotation(tabId, selectedId)
-        setSelectedId(null)
+      if ((e.key === 'Delete' || e.key === 'Backspace') && activeTool === 'select' && (selectedId || multiIds.length) && !isTypingTarget()) {
+        if (multiIds.length) { useEditorStore.getState().deleteAnnotations(tabId, multiIds); setMultiIds([]) }
+        else if (selectedId) { deleteAnnotation(tabId, selectedId); setSelectedId(null) }
+      }
+      // Ctrl+A: select every element.
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'a' && !isTypingTarget() && annotations.length) {
+        e.preventDefault()
+        if (activeTool !== 'select') { skipToolResetRef.current = true; setActiveTool('select') }
+        selectIds(annotations.map((a) => a.id))
+      }
+      // Arrows move the selection (Shift: 10 px).
+      if (e.key.startsWith('Arrow') && activeTool === 'select' && (selectedId || multiIds.length) && !isTypingTarget()) {
+        e.preventDefault()
+        const step = e.shiftKey ? 10 : 1
+        const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0
+        const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0
+        const ids = multiIds.length ? multiIds : [selectedId!]
+        useEditorStore.getState().updateAnnotations(tabId, annotations.filter((a) => ids.includes(a.id)).map((a) => applyMoveDelta(a, dx, dy)))
       }
       if ((e.metaKey || e.ctrlKey) && e.key === 'z' && !e.shiftKey) { e.preventDefault(); undo(tabId); setSelectedId(null) }
       if ((e.metaKey || e.ctrlKey) && (e.key === 'y' || (e.key === 'z' && e.shiftKey))) { e.preventDefault(); redo(tabId); setSelectedId(null) }
@@ -533,18 +564,27 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
       if ((e.metaKey || e.ctrlKey) && (e.key === '=' || e.key === '+')) { e.preventDefault(); window.dispatchEvent(new CustomEvent('kakera-zoom', { detail: 'in' })) }
       if ((e.metaKey || e.ctrlKey) && e.key === '-') { e.preventDefault(); window.dispatchEvent(new CustomEvent('kakera-zoom', { detail: 'out' })) }
       if ((e.metaKey || e.ctrlKey) && e.key === '1') { e.preventDefault(); window.dispatchEvent(new CustomEvent('kakera-zoom', { detail: 'fit' })) }
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'c' && activeTool === 'select' && selectedId) {
-        const tag = (document.activeElement as HTMLElement)?.tagName
-        if (tag === 'INPUT' || tag === 'TEXTAREA') return
-        const ann = annotations.find((a) => a.id === selectedId)
-        if (ann) {
-          clipboardAnnotationRef.current = { ...ann }
-          clipboardPasteOffsetRef.current = 0
-        }
+      const mod = e.metaKey || e.ctrlKey
+      const k = e.key.toLowerCase()
+      const hasSel = activeTool === 'select' && (!!selectedId || multiIds.length > 0)
+      // Ctrl+C: the selected element, else the crop selection, else the whole image.
+      if (mod && k === 'c' && !e.shiftKey && !isTypingTarget()) {
+        e.preventDefault()
+        if (hasSel) copyElementRef.current()
+        else if (activeTool === 'crop' && cropRectRef.current) copySelectionRef.current()
+        else onCopyRef.current?.()
       }
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'v') {
-        const tag = (document.activeElement as HTMLElement)?.tagName
-        if (tag === 'INPUT' || tag === 'TEXTAREA') return
+      // Ctrl+X: cut the selected element (or the crop selection).
+      if (mod && k === 'x' && !isTypingTarget()) {
+        if (hasSel) { e.preventDefault(); cutElementRef.current() }
+        else if (activeTool === 'crop' && cropRectRef.current) { e.preventDefault(); cutSelectionRef.current() }
+      }
+      // Ctrl+D: duplicate the selected element (+16px).
+      if (mod && k === 'd' && hasSel && !isTypingTarget()) {
+        e.preventDefault()
+        duplicateElementRef.current()
+      }
+      if (mod && k === 'v' && !isTypingTarget()) {
         e.preventDefault()
         pasteRef.current()
       }
@@ -556,7 +596,7 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [selectedId, activeTool, tabId, deleteAnnotation, undo, redo, reorderAnnotation, annotations])
+  }, [selectedId, multiIds, activeTool, tabId, deleteAnnotation, undo, redo, reorderAnnotation, annotations])
 
   useEffect(() => {
     const handle = (e: Event) => {
@@ -586,6 +626,8 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
   useEffect(() => {
     if (skipToolResetRef.current) { skipToolResetRef.current = false; return }
     setSelectedId(null)
+    setMultiIds([])
+    setMarquee(null)
     setDrawing(null)
     setFreehand(null)
     setCropRect(null)
@@ -608,13 +650,29 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
     panStartRef.current = { x: clientX, y: clientY, panX: panOffsetRef.current.x, panY: panOffsetRef.current.y }
   }
 
+  /** Sets the selection from a list of ids: one = normal selection, 2+ = multiple. */
+  const selectIds = (ids: string[]) => {
+    if (ids.length >= 2) { setSelectedId(null); setMultiIds(ids) }
+    else { setMultiIds([]); setSelectedId(ids[0] ?? null) }
+  }
+
   const startAnnDrag = (e: KonvaEventObject<MouseEvent>, ann: Annotation) => {
     e.cancelBubble = true
     if (!containerRef.current) return
-    setSelectedId(ann.id)
+    // Shift / Ctrl + click adds or removes the element from the selection.
+    if ((e.evt.shiftKey || e.evt.ctrlKey) && e.evt.button === 0) {
+      const current = multiIds.length ? multiIds : selectedId ? [selectedId] : []
+      selectIds(current.includes(ann.id) ? current.filter((id) => id !== ann.id) : [...current, ann.id])
+      return
+    }
+    const inGroup = multiIds.includes(ann.id)
+    if (!inGroup) { setMultiIds([]); setSelectedId(ann.id) }
     if (e.evt.button !== 0) return
     const { imgX, imgY } = toImgCoords(e.evt.clientX, e.evt.clientY)
-    annDragRef.current = { annId: ann.id, originAnn: { ...ann }, startImgX: imgX, startImgY: imgY, lastDx: 0, lastDy: 0 }
+    annDragRef.current = {
+      annId: ann.id, originAnn: { ...ann }, startImgX: imgX, startImgY: imgY, lastDx: 0, lastDy: 0,
+      group: inGroup ? annotations.filter((a) => multiIds.includes(a.id)).map((a) => ({ ...a })) : undefined,
+    }
     setIsDraggingAnn(true)
   }
 
@@ -682,7 +740,13 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
     if (e.evt.button === 2) return
     if (e.evt.button === 1) { e.evt.preventDefault(); startPan(e.evt.clientX, e.evt.clientY); return }
     if (activeTool === 'move') { startPan(e.evt.clientX, e.evt.clientY); return }
-    if (activeTool === 'select') { setSelectedId(null); return }
+    if (activeTool === 'select') {
+      // Empty area: start a rubber band (Shift/Ctrl keeps the current selection).
+      if (!e.evt.shiftKey && !e.evt.ctrlKey) { setSelectedId(null); setMultiIds([]) }
+      const pos = getStagePos(e)
+      if (pos && e.evt.button === 0) setMarquee({ x0: pos.x, y0: pos.y, x1: pos.x, y1: pos.y })
+      return
+    }
     if (activeTool === 'zoom') {
       const stage = resolvedStageRef.current
       if (!stage || !image) return
@@ -754,6 +818,11 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
   }
 
   const handleMouseMove = (e: KonvaEventObject<MouseEvent>) => {
+    if (marquee) {
+      const pos = getStagePos(e)
+      if (pos) setMarquee((m) => m ? { ...m, x1: pos.x, y1: pos.y } : m)
+      return
+    }
     if (activeTool === 'eyedropper') {
       const pos = getStagePos(e)
       const pointer = e.target.getStage()?.getPointerPosition()
@@ -772,7 +841,22 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
     setDrawing((d) => d ? { ...d, currentX: pos.x, currentY: pos.y } : null)
   }
 
-  const handleMouseUp = async () => {
+  const handleMouseUp = async (e?: KonvaEventObject<MouseEvent>) => {
+    if (marquee) {
+      const m = marquee
+      setMarquee(null)
+      const box = { x: Math.min(m.x0, m.x1), y: Math.min(m.y0, m.y1), width: Math.abs(m.x1 - m.x0), height: Math.abs(m.y1 - m.y0) }
+      if (box.width < 3 && box.height < 3) return
+      const hit = annotations
+        .filter((a) => {
+          const b = boxOf(a)
+          return b.x < box.x + box.width && b.x + b.width > box.x && b.y < box.y + box.height && b.y + b.height > box.y
+        })
+        .map((a) => a.id)
+      const keep = e?.evt.shiftKey || e?.evt.ctrlKey ? (multiIds.length ? multiIds : selectedId ? [selectedId] : []) : []
+      selectIds([...new Set([...keep, ...hit])])
+      return
+    }
     if (activeTool === 'text' && textClickRef.current && !textEdit) {
       const tc = textClickRef.current
       textClickRef.current = null
@@ -1041,23 +1125,29 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
   pasteImageRef.current = pasteImage
 
   const pasteClipboardAnnotation = () => {
-    const clip = clipboardAnnotationRef.current
-    if (!clip) return
-    clipboardPasteOffsetRef.current += 16
-    const offset = clipboardPasteOffsetRef.current
-    const newAnn = { ...applyMoveDelta(clip, offset, offset), id: crypto.randomUUID() }
-    addAnnotation(tabIdRef.current, newAnn)
+    if (elementClip.anns.length === 0) return
+    elementClip.offset += 16
+    const offset = elementClip.offset
+    const pasted = elementClip.anns.map((a) => ({ ...applyMoveDelta(a, offset, offset), id: crypto.randomUUID() }))
+    useEditorStore.getState().addAnnotations(tabIdRef.current, pasted)
     skipToolResetRef.current = true
     setActiveTool('select')
-    setSelectedId(newAnn.id)
+    selectIds(pasted.map((a) => a.id))
   }
 
   pasteClipboardAnnotationRef.current = pasteClipboardAnnotation
 
-  /** Ctrl+V / toolbar "Paste": a copied element takes priority over the system clipboard image. */
-  pasteRef.current = () => {
-    if (clipboardAnnotationRef.current) pasteClipboardAnnotationRef.current()
-    else pasteImageRef.current()
+  /**
+   * Ctrl+V / toolbar "Paste": whatever was copied last wins - a copied element,
+   * unless something else went into the system clipboard after it.
+   */
+  pasteRef.current = async () => {
+    if (elementClip.anns.length) {
+      const seq = await invoke<number>('clipboard_sequence').catch(() => elementClip.seq)
+      if (seq === elementClip.seq) { pasteClipboardAnnotationRef.current(); return }
+      elementClip.anns = []
+    }
+    pasteImageRef.current()
   }
 
   // Toolbar "Paste" button (App dispatches this while a tab is open).
@@ -1067,13 +1157,93 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
     return () => window.removeEventListener('kakera-paste', onPaste)
   }, [])
 
-  const copySelectedAnnotation = () => {
-    if (!selectedId) return
-    const ann = annotations.find((a) => a.id === selectedId)
-    if (!ann) return
-    clipboardAnnotationRef.current = { ...ann }
-    clipboardPasteOffsetRef.current = 0
+  /** The selected elements, in layer order (one or many). */
+  const selectedAnns = () => {
+    const ids = multiIds.length ? multiIds : selectedId ? [selectedId] : []
+    return annotations.filter((a) => ids.includes(a.id))
   }
+
+  const copySelectedAnnotation = () => {
+    const anns = selectedAnns()
+    if (anns.length === 0) return
+    elementClip.anns = anns.map((a) => ({ ...a }))
+    elementClip.offset = 0
+    invoke<number>('clipboard_sequence').then((n) => { elementClip.seq = n }).catch(() => {})
+    flashStatus(anns.length > 1 ? t.elementsCopied.replace('{n}', String(anns.length)) : t.elementCopied)
+  }
+
+  const cutSelectedAnnotation = () => {
+    const anns = selectedAnns()
+    if (anns.length === 0) return
+    copySelectedAnnotation()
+    useEditorStore.getState().deleteAnnotations(tabIdRef.current, anns.map((a) => a.id))
+    selectIds([])
+  }
+
+  const duplicateSelectedAnnotation = () => {
+    const copies = selectedAnns().map((a) => ({ ...applyMoveDelta(a, 16, 16), id: crypto.randomUUID() }))
+    if (copies.length === 0) return
+    useEditorStore.getState().addAnnotations(tabIdRef.current, copies)
+    selectIds(copies.map((a) => a.id))
+  }
+
+  /** Box of an element for selection/alignment (text measured from its Konva node). */
+  const boxOf = (ann: Annotation): Box => {
+    if (ann.type === 'text') {
+      const node = textNodeRefs.current.get(ann.id)
+      return { x: ann.x, y: ann.y, width: node?.width() ?? 1, height: node?.height() ?? 1 }
+    }
+    if (ann.type === 'number') return { x: ann.x - BADGE_RADIUS, y: ann.y - BADGE_RADIUS, width: BADGE_RADIUS * 2, height: BADGE_RADIUS * 2 }
+    return annotationBounds(ann)
+  }
+
+  /** Aligns (or spaces evenly) the selected elements against their common box. */
+  const alignSelection = (mode: AlignMode) => {
+    const anns = selectedAnns()
+    if (anns.length < 2) return
+    const boxes = anns.map(boxOf)
+    const left = Math.min(...boxes.map((b) => b.x))
+    const top = Math.min(...boxes.map((b) => b.y))
+    const right = Math.max(...boxes.map((b) => b.x + b.width))
+    const bottom = Math.max(...boxes.map((b) => b.y + b.height))
+    const moved: Annotation[] = []
+    if (mode === 'hdistribute' || mode === 'vdistribute') {
+      const horiz = mode === 'hdistribute'
+      const order = anns.map((a, i) => ({ a, b: boxes[i] }))
+        .sort((p, q) => horiz ? p.b.x - q.b.x : p.b.y - q.b.y)
+      const total = order.reduce((n, p) => n + (horiz ? p.b.width : p.b.height), 0)
+      const gap = ((horiz ? right - left : bottom - top) - total) / (order.length - 1)
+      let cursor = horiz ? left : top
+      for (const { a, b } of order) {
+        moved.push(horiz ? applyMoveDelta(a, cursor - b.x, 0) : applyMoveDelta(a, 0, cursor - b.y))
+        cursor += (horiz ? b.width : b.height) + gap
+      }
+    } else {
+      anns.forEach((a, i) => {
+        const b = boxes[i]
+        const dx = mode === 'left' ? left - b.x : mode === 'right' ? right - (b.x + b.width)
+          : mode === 'hcenter' ? (left + right) / 2 - (b.x + b.width / 2) : 0
+        const dy = mode === 'top' ? top - b.y : mode === 'bottom' ? bottom - (b.y + b.height)
+          : mode === 'vmiddle' ? (top + bottom) / 2 - (b.y + b.height / 2) : 0
+        moved.push(applyMoveDelta(a, dx, dy))
+      })
+    }
+    useEditorStore.getState().updateAnnotations(tabIdRef.current, moved)
+  }
+
+  copyElementRef.current = copySelectedAnnotation
+  cutElementRef.current = cutSelectedAnnotation
+  duplicateElementRef.current = duplicateSelectedAnnotation
+  copySelectionRef.current = copySelection
+  cutSelectionRef.current = cutSelection
+  onCopyRef.current = onCopy
+
+  // Tells "Save all" when this tab is fully drawn and can be exported.
+  useEffect(() => {
+    const loaded = annotations.every((a) => (a.type !== 'blur' && a.type !== 'image') || rasterImages.has(a.id))
+    if (image && containerSize.width > 0 && loaded) setCanvasReady(tabId)
+    return () => setCanvasReady(null)
+  }, [image, containerSize.width, annotations, rasterImages, tabId])
 
   // ── Cursor ────────────────────────────────────────────────────────
 
@@ -1086,8 +1256,9 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
 
   // ── Annotation rendering ──────────────────────────────────────────
 
-  const isSel = (id: string) => selectedId === id && activeTool === 'select'
-  const pd = (id: string) => dragPreview?.id === id ? { dx: dragPreview.dx, dy: dragPreview.dy } : { dx: 0, dy: 0 }
+  const isSel = (id: string) => (selectedId === id || multiIds.includes(id)) && activeTool === 'select'
+  const pd = (id: string) => dragPreview && (dragPreview.id === id || dragPreview.ids?.includes(id))
+    ? { dx: dragPreview.dx, dy: dragPreview.dy } : { dx: 0, dy: 0 }
   // Return live annotation (resize preview if active, else committed)
   const liveAnn = (ann: Annotation) => {
     if (resizePreview?.id === ann.id) return resizePreview
@@ -1829,7 +2000,15 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
   }
 
   return (
-    <div ref={containerRef} className="canvas-container" style={{ cursor, position: 'relative' }}>
+    <div
+      ref={containerRef} className="canvas-container" style={{ cursor, position: 'relative' }}
+      onMouseDownCapture={(e) => {
+        // Konva cancels mousedown, so focus would stay in a sidebar field (font size,
+        // color...) and that field would swallow Ctrl+C / Ctrl+V / Delete.
+        const el = document.activeElement as HTMLElement | null
+        if (el && el !== document.body && !e.currentTarget.contains(el)) el.blur()
+      }}
+    >
       {image && containerSize.width > 0 && (
         <Stage
           ref={resolvedStageRef}
@@ -1845,6 +2024,15 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
             {annotations.map(renderAnnotation)}
             {renderDrawing()}
             {renderHandles()}
+            {marquee && (
+              <Rect
+                name="ui-only"
+                x={Math.min(marquee.x0, marquee.x1)} y={Math.min(marquee.y0, marquee.y1)}
+                width={Math.abs(marquee.x1 - marquee.x0)} height={Math.abs(marquee.y1 - marquee.y0)}
+                fill="rgba(79,195,247,0.12)" stroke="#4fc3f7" strokeWidth={1 / effectiveScale}
+                dash={[4 / effectiveScale, 3 / effectiveScale]} listening={false}
+              />
+            )}
             {activeTool === 'crop' && cropRect && (
               // name="ui-only": hidden while exporting (see App.getStageDataUrl).
               <Group name="ui-only">
@@ -1986,6 +2174,24 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
 
       {ctxMenu && (
         <div className="ctx-menu" style={{ left: ctxMenu.x, top: ctxMenu.y }} onMouseDown={(e) => e.stopPropagation()}>
+          {activeTool === 'select' && multiIds.length > 1 && (
+            <>
+              <div className="ctx-menu-section">{t.multiSelected.replace('{n}', String(multiIds.length))}</div>
+              <button className="ctx-item" onClick={() => { copySelectedAnnotation(); closeCtxMenu() }}>
+                <span>{t.copyElement}</span><span className="ctx-kbd">Ctrl+C</span>
+              </button>
+              <button className="ctx-item" onClick={() => { cutSelectedAnnotation(); closeCtxMenu() }}>
+                <span>{t.cutElement}</span><span className="ctx-kbd">Ctrl+X</span>
+              </button>
+              <button className="ctx-item" onClick={() => { duplicateSelectedAnnotation(); closeCtxMenu() }}>
+                <span>{t.duplicateElement}</span><span className="ctx-kbd">Ctrl+D</span>
+              </button>
+              <button className="ctx-item" onClick={() => { useEditorStore.getState().deleteAnnotations(tabId, multiIds); setMultiIds([]); closeCtxMenu() }}>
+                <span>{t.deleteElements}</span><span className="ctx-kbd">Supr</span>
+              </button>
+              <div className="ctx-divider" />
+            </>
+          )}
           {activeTool === 'select' && selectedId && (
             <>
               <div className="ctx-menu-section">{t.layerSection}</div>
@@ -2005,6 +2211,12 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
               <button className="ctx-item" onClick={() => { copySelectedAnnotation(); closeCtxMenu() }}>
                 <span>{t.copyElement}</span><span className="ctx-kbd">Ctrl+C</span>
               </button>
+              <button className="ctx-item" onClick={() => { cutSelectedAnnotation(); closeCtxMenu() }}>
+                <span>{t.cutElement}</span><span className="ctx-kbd">Ctrl+X</span>
+              </button>
+              <button className="ctx-item" onClick={() => { duplicateSelectedAnnotation(); closeCtxMenu() }}>
+                <span>{t.duplicateElement}</span><span className="ctx-kbd">Ctrl+D</span>
+              </button>
               <div className="ctx-divider" />
             </>
           )}
@@ -2022,12 +2234,34 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
             <span>{t.zoomFit}</span><span className="ctx-kbd">Ctrl+1</span>
           </button>
           <div className="ctx-divider" />
-          <button className="ctx-item" onClick={() => { (clipboardAnnotationRef.current ? pasteClipboardAnnotation : pasteImage)(); closeCtxMenu() }}>
+          <button className="ctx-item" onClick={() => { pasteRef.current(); closeCtxMenu() }}>
             <span>{t.paste}</span><span className="ctx-kbd">Ctrl+V</span>
           </button>
           {(onCopy || onSave) && <div className="ctx-divider" />}
-          {onCopy && <button className="ctx-item" onClick={() => { onCopy(); closeCtxMenu() }}><span>{t.copy}</span></button>}
+          {onCopy && <button className="ctx-item" onClick={() => { onCopy(); closeCtxMenu() }}><span>{t.copy}</span>{!(activeTool === 'select' && selectedId) && <span className="ctx-kbd">Ctrl+C</span>}</button>}
           {onSave && <button className="ctx-item" onClick={() => { onSave(); closeCtxMenu() }}><span>{t.savePng}</span></button>}
+        </div>
+      )}
+
+      {activeTool === 'select' && multiIds.length > 1 && (
+        <div className="align-bar" onMouseDown={(e) => e.stopPropagation()}>
+          <span className="align-count">{t.multiSelected.replace('{n}', String(multiIds.length))}</span>
+          {([
+            ['left', t.alignLeft, 'M4 3v18M8 7h12M8 15h7'],
+            ['hcenter', t.alignHCenter, 'M12 3v18M6 7h12M8 15h8'],
+            ['right', t.alignRight, 'M20 3v18M4 7h12M9 15h7'],
+            ['top', t.alignTop, 'M3 4h18M7 8v12M15 8v7'],
+            ['vmiddle', t.alignVMiddle, 'M3 12h18M7 6v12M15 8v8'],
+            ['bottom', t.alignBottom, 'M3 20h18M7 4v12M15 9v7'],
+            ['hdistribute', t.distributeH, 'M4 4v16M20 4v16M10 8v8M14 8v8'],
+            ['vdistribute', t.distributeV, 'M4 4h16M4 20h16M8 10h8M8 14h8'],
+          ] as [AlignMode, string, string][]).map(([mode, label, d]) => (
+            <button key={mode} className="align-btn" title={label} aria-label={label}
+              disabled={(mode === 'hdistribute' || mode === 'vdistribute') && multiIds.length < 3}
+              onClick={() => alignSelection(mode)}>
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d={d} /></svg>
+            </button>
+          ))}
         </div>
       )}
 

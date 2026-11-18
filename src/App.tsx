@@ -23,18 +23,26 @@ import {
   applyWatermarkToDataUrl, drawWatermark, isWatermarkConfigured,
   loadWatermarkImage, renderStamp, stampCenter,
 } from './lib/watermark'
-import { useCapture } from './hooks/useCapture'
+import { useCapture, quickSaveDataUrl } from './hooks/useCapture'
+import { UnsavedChangesModal } from './components/UnsavedChangesModal'
+import { tabLabel } from './components/TabBar'
+import { listen } from '@tauri-apps/api/event'
+import { waitForCanvasReady } from './lib/canvasReady'
+import { printImage } from './lib/print'
+import { CombineModal } from './components/CombineModal'
+import { RedactModal } from './components/RedactModal'
+import { combineImages, type CombineOptions } from './lib/combine'
 import { useTheme } from './hooks/useTheme'
-import { useEditorStore } from './store/editorStore'
+import { isTabDirty, useEditorStore } from './store/editorStore'
 import { useLanguage } from './context/LanguageContext'
 import './App.css'
 
 function App() {
   const { t, lang } = useLanguage()
-  const { captureFullscreen, captureRegion, captureScroll, saveToFile, quickSave, copyToClipboard } = useCapture(t)
+  const { pickScreenColor, startRecording, captureFullscreen, captureRegion, captureRepeatRegion, captureScroll, saveToFile, quickSave, copyToClipboard } = useCapture(t)
   useTheme()
   useHistorySync()
-  const { tabs, activeTabId, isCapturing, isSaving, statusMessage, addTab, setStatus } = useEditorStore()
+  const { tabs, activeTabId, isCapturing, isSaving, isRecording, statusMessage, addTab, setStatus } = useEditorStore()
   const activeTab = tabs.find((tab) => tab.id === activeTabId) ?? null
   const stageRef = useRef<Konva.Stage>(null)
   const [showWindowPicker, setShowWindowPicker] = useState(false)
@@ -44,6 +52,15 @@ function App() {
   const [showResize, setShowResize] = useState(false)
   const [showBeautify, setShowBeautify] = useState(false)
   const [ocrImage, setOcrImage] = useState<string | null>(null)
+  // Unsaved-changes prompt: what is being closed and which of those tabs are dirty.
+  const [closePrompt, setClosePrompt] = useState<{
+    kind: 'tab' | 'window' | 'quit'; closeIds: string[]; dirtyIds: string[]
+  } | null>(null)
+  const [savingAll, setSavingAll] = useState(false)
+  const [showCombine, setShowCombine] = useState(false)
+  const [showRedact, setShowRedact] = useState(false)
+  const [combining, setCombining] = useState(false)
+  const [quickFolder, setQuickFolder] = useState<string | null>(null)
 
   // OCR requests from the editor (crop selection) carry the region as a data URL.
   useEffect(() => {
@@ -147,6 +164,18 @@ function App() {
         e.preventDefault()
         handleOpen()
       }
+      if (mod && key === 'p' && activeTab) {
+        e.preventDefault()
+        handlePrint()
+      }
+      if (mod && key === 't' && activeTab) {
+        e.preventDefault()
+        handlePin()
+      }
+      if (mod && key === 'w' && activeTab) {
+        e.preventDefault()
+        requestClose('tab', [activeTab.id])
+      }
       // Ctrl+S quick-saves to the configured folder; Ctrl+Shift+S asks where.
       if (mod && key === 's' && activeTab) {
         e.preventDefault()
@@ -198,6 +227,8 @@ function App() {
   }
 
   const getStageDataUrl = (): string | undefined => {
+    const { tabs: allTabs, activeTabId: currentId } = useEditorStore.getState()
+    const activeTab = allTabs.find((tab) => tab.id === currentId)
     if (!activeTab) return undefined
     if (!stageRef.current) return activeTab.screenshot.dataUrl
     // The stage fills the editor panel and is panned/zoomed, so export only the
@@ -221,14 +252,180 @@ function App() {
     }
   }
 
-  const handleSaveAs = async () => {
+  const handleSaveAs = async (): Promise<boolean> => {
+    const tabId = useEditorStore.getState().activeTabId
     const dataUrl = await getExportDataUrl()
-    if (dataUrl) saveToFile(dataUrl)
+    if (!dataUrl || !tabId) return false
+    const ok = await saveToFile(dataUrl)
+    if (ok) useEditorStore.getState().markSaved(tabId)
+    return ok
   }
 
   const handleQuickSave = async () => {
+    const tabId = useEditorStore.getState().activeTabId
     const dataUrl = await getExportDataUrl()
-    if (dataUrl) quickSave(dataUrl)
+    if (dataUrl && tabId && await quickSave(dataUrl)) useEditorStore.getState().markSaved(tabId)
+  }
+
+  const handlePrint = async () => {
+    const tab = useEditorStore.getState().tabs.find((x) => x.id === useEditorStore.getState().activeTabId)
+    const dataUrl = await getExportDataUrl()
+    if (!dataUrl || !tab) return
+    try {
+      await printImage(dataUrl, tab.screenshot.width, tab.screenshot.height, tabLabel(tab, t))
+    } catch (err) {
+      flashStatus(`${t.printFailed}: ${err}`, 4000)
+    }
+  }
+
+  /** Pins the current image (with its annotations) on screen, always on top. */
+  const handlePin = async () => {
+    const dataUrl = await getExportDataUrl()
+    if (!dataUrl) return
+    invoke('open_pin', { dataUrl }).catch((err) => flashStatus(`${t.pinFailed}: ${err}`, 4000))
+  }
+
+  // "Open in editor" from a pinned image.
+  useEffect(() => {
+    const un = listen<string>('pin-edit', (event) => {
+      const dataUrl = event.payload
+      const img = new window.Image()
+      img.onload = () => {
+        addTab({ dataUrl, width: img.naturalWidth, height: img.naturalHeight, capturedAt: new Date() }, 'region')
+        invoke('focus_main_window').catch(() => {})
+      }
+      img.src = dataUrl
+    })
+    return () => { un.then((fn) => fn()) }
+  }, [addTab])
+
+  // ── Closing: tabs, the window (to the tray) and the whole app ───────────────
+
+  /** Does the close once nothing is left to ask about. */
+  const finishClose = (kind: 'tab' | 'window' | 'quit', ids: string[]) => {
+    setClosePrompt(null)
+    if (kind === 'quit') {
+      // A running recording is finished first, or the video file would be unreadable.
+      invoke('stop_recording', { discard: false }).catch(() => {}).finally(() => { invoke('quit_app').catch(() => {}) })
+      return
+    }
+    useEditorStore.getState().closeTabs(ids)
+    if (kind === 'window') invoke('hide_main_window').catch(() => {})
+  }
+
+  /**
+   * Closing a tab, the window (X: the editor closes, the app stays in the tray)
+   * or quitting from the tray: asks first when any of those tabs is unsaved.
+   */
+  const requestClose = (kind: 'tab' | 'window' | 'quit', tabIds?: string[]) => {
+    const all = useEditorStore.getState().tabs
+    const targets = tabIds ? all.filter((tab) => tabIds.includes(tab.id)) : all
+    const dirty = targets.filter(isTabDirty)
+    if (dirty.length === 0) { finishClose(kind, targets.map((tab) => tab.id)); return }
+    if (kind !== 'tab') invoke('focus_main_window').catch(() => {})
+    invoke<string>('default_save_folder').then(setQuickFolder).catch(() => {})
+    setClosePrompt({ kind, closeIds: targets.map((tab) => tab.id), dirtyIds: dirty.map((tab) => tab.id) })
+  }
+  const requestCloseRef = useRef(requestClose)
+  requestCloseRef.current = requestClose
+
+  useEffect(() => {
+    const subs = [
+      listen('close-requested', () => requestCloseRef.current('window')),
+      listen('quit-requested', () => requestCloseRef.current('quit')),
+    ]
+    return () => { subs.forEach((p) => p.then((fn) => fn())) }
+  }, [])
+
+  /** Brings a tab on screen and waits until it's drawn, so it can be exported. */
+  const showTab = async (tabId: string) => {
+    if (useEditorStore.getState().activeTabId !== tabId) useEditorStore.getState().setActiveTab(tabId)
+    await waitForCanvasReady(tabId)
+  }
+
+  /** Every open tab (with its annotations) as one PDF, a page per tab. */
+  const handleExportAllPdf = async () => {
+    const all = useEditorStore.getState().tabs
+    if (all.length === 0) return
+    const path = await saveDialog({
+      filters: [{ name: 'PDF', extensions: ['pdf'] }],
+      defaultPath: `${buildFileName(useSettingsStore.getState().filenamePattern)}.pdf`,
+    }).catch(() => null)
+    if (!path) return
+    const original = useEditorStore.getState().activeTabId
+    setStatus(t.pdfExporting)
+    try {
+      const pages: string[] = []
+      for (const tab of all) {
+        await showTab(tab.id)
+        const url = await getExportDataUrl()
+        if (url) pages.push(url)
+      }
+      if (original) useEditorStore.getState().setActiveTab(original)
+      await invoke('save_pdf', { path, pages, jpegQuality: useSettingsStore.getState().jpegQuality })
+      flashStatus(`${t.savedTo} ${path}`, 4000)
+    } catch (err) {
+      flashStatus(`${t.saveFailed}: ${err}`, 4000)
+    }
+  }
+
+  /** Renders each chosen tab (with annotations) and joins them into a new tab. */
+  const combineTabs = async (ids: string[], options: CombineOptions) => {
+    setCombining(true)
+    const original = useEditorStore.getState().activeTabId
+    try {
+      const urls: string[] = []
+      for (const id of ids) {
+        await showTab(id)
+        const url = await getExportDataUrl()
+        if (!url) return
+        urls.push(url)
+      }
+      if (original) useEditorStore.getState().setActiveTab(original)
+      const out = await combineImages(urls, options)
+      addTab({ dataUrl: out.dataUrl, width: out.width, height: out.height, capturedAt: new Date() }, 'blank',
+        { title: t.combinedTabTitle, saved: false })
+      setShowCombine(false)
+    } catch (err) {
+      flashStatus(`${t.combineFailed}: ${err}`, 4000)
+    } finally {
+      setCombining(false)
+    }
+  }
+
+  /** "Save" / "Save all" in the prompt: quick-saves each unsaved tab, then closes. */
+  const saveAllAndClose = async () => {
+    if (!closePrompt) return
+    setSavingAll(true)
+    try {
+      for (const tabId of closePrompt.dirtyIds) {
+        await showTab(tabId)
+        const dataUrl = await getExportDataUrl()
+        if (!dataUrl) return
+        try {
+          await quickSaveDataUrl(dataUrl)
+          useEditorStore.getState().markSaved(tabId)
+        } catch (err) {
+          flashStatus(`${t.saveFailed}: ${err}`, 5000)
+          return // Keep the prompt open: nothing gets lost.
+        }
+      }
+      finishClose(closePrompt.kind, closePrompt.closeIds)
+    } finally {
+      setSavingAll(false)
+    }
+  }
+
+  /** "Save as…" (single unsaved tab): the usual dialog, then close if it was saved. */
+  const saveAsAndClose = async () => {
+    if (!closePrompt || closePrompt.dirtyIds.length !== 1) return
+    setSavingAll(true)
+    try {
+      await showTab(closePrompt.dirtyIds[0])
+      if (await handleSaveAs()) finishClose(closePrompt.kind, closePrompt.closeIds)
+    } finally {
+      setSavingAll(false)
+    }
   }
 
   /** Saves the tab as an editable .ksnap project (image + annotations). */
@@ -241,6 +438,7 @@ function App() {
     if (!path) return
     try {
       await invoke('write_text_file', { path, contents: tabToProject(activeTab) })
+      useEditorStore.getState().markSaved(activeTab.id)
       flashStatus(`${t.savedTo} ${path}`, 4000)
     } catch (err) {
       flashStatus(`${t.saveFailed}: ${err}`, 4000)
@@ -298,21 +496,34 @@ function App() {
           onCaptureRegion: captureRegion,
           onCaptureWindow: () => setShowWindowPicker(true),
           onCaptureScroll: captureScroll,
+          onRepeatRegion: captureRepeatRegion,
+          onRecord: startRecording,
+          isRecording,
           onQuickSave: handleQuickSave,
           onSaveAs: handleSaveAs,
           onSaveProject: handleSaveProject,
+          onPrint: handlePrint,
+          onExportAllPdf: handleExportAllPdf,
           onCopy: handleCopy,
           onPaste: handlePaste,
+          onPin: handlePin,
           onUndo: () => { if (activeTab) useEditorStore.getState().undo(activeTab.id) },
           onRedo: () => { if (activeTab) useEditorStore.getState().redo(activeTab.id) },
           canUndo: !!activeTab && activeTab.history.length > 0,
           canRedo: !!activeTab && activeTab.future.length > 0,
+          toolsMenu: [
+            { label: t.colorPickerTool, onClick: pickScreenColor },
+            { label: t.rulerTool, onClick: () => { invoke('open_tool', { kind: 'ruler' }).catch(() => {}) } },
+            { label: t.protractorTool, onClick: () => { invoke('open_tool', { kind: 'protractor' }).catch(() => {}) } },
+          ],
           imageMenu: [
             { label: t.effects, onClick: () => setShowFilters(true) },
             { label: t.resizeTitle, onClick: () => setShowResize(true) },
             { label: t.beautifyTitle, onClick: () => setShowBeautify(true) },
             { label: t.insertWatermark, onClick: handleInsertWatermark },
             { label: t.ocrMenu, onClick: () => activeTab && setOcrImage(activeTab.screenshot.dataUrl) },
+            { label: t.redactMenu, onClick: () => setShowRedact(true) },
+            { label: t.combineMenu, onClick: () => setShowCombine(true), disabled: tabs.length < 2 },
           ],
         }}
         isCapturing={isCapturing}
@@ -320,7 +531,7 @@ function App() {
         hasScreenshot={!!activeTab}
         statusMessage={statusMessage}
       />
-      <TabBar />
+      <TabBar onRequestClose={(id) => requestClose('tab', [id])} />
       <div className="workspace">
         {activeTab && <ToolsSidebar />}
         <main className="editor-area">
@@ -349,6 +560,28 @@ function App() {
           )}
         </main>
       </div>
+
+      {closePrompt && (
+        <UnsavedChangesModal
+          tabLabels={closePrompt.dirtyIds
+            .map((id) => tabs.find((tab) => tab.id === id))
+            .filter((tab): tab is NonNullable<typeof tab> => !!tab)
+            .map((tab) => tabLabel(tab, t))}
+          folder={useSettingsStore.getState().saveFolder ?? quickFolder}
+          quitting={closePrompt.kind === 'quit'}
+          busy={savingAll}
+          onSaveAll={saveAllAndClose}
+          onSaveAs={closePrompt.dirtyIds.length === 1 ? saveAsAndClose : undefined}
+          onDiscard={() => finishClose(closePrompt.kind, closePrompt.closeIds)}
+          onCancel={() => setClosePrompt(null)}
+        />
+      )}
+
+      {showRedact && activeTab && <RedactModal tabId={activeTab.id} onClose={() => setShowRedact(false)} />}
+
+      {showCombine && (
+        <CombineModal busy={combining} onCombine={combineTabs} onClose={() => setShowCombine(false)} />
+      )}
 
       {showWindowPicker && (
         <WindowPickerModal onClose={() => setShowWindowPicker(false)} />

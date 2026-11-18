@@ -1,3 +1,4 @@
+import { useDraggableModal } from '../hooks/useDraggableModal'
 import { useEffect, useRef, useState } from 'react'
 import { useEditorStore } from '../store/editorStore'
 import { useLanguage } from '../context/LanguageContext'
@@ -14,6 +15,7 @@ interface BeautifyModalProps {
 
 /** Background, padding, rounded corners, shadow and window frame around the capture. */
 export function BeautifyModal({ tabId, onClose }: BeautifyModalProps) {
+  const drag = useDraggableModal(onClose)
   const { t } = useLanguage()
   const tab = useEditorStore((s) => s.tabs.find((tb) => tb.id === tabId))
   const replaceScreenshot = useEditorStore((s) => s.replaceScreenshot)
@@ -72,9 +74,9 @@ export function BeautifyModal({ tabId, onClose }: BeautifyModalProps) {
   )
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal filters-modal" onClick={(e) => e.stopPropagation()}>
-        <div className="modal-header">
+    <div className="modal-backdrop" {...drag.backdropProps}>
+      <div className="modal filters-modal" style={drag.modalStyle}>
+        <div className="modal-header" {...drag.headerProps}>
           <span className="modal-title">{t.beautifyTitle}</span>
           <button className="modal-close" onClick={onClose}>×</button>
         </div>

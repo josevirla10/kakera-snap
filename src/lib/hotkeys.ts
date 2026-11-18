@@ -3,15 +3,19 @@
 // the user in readable form.
 import { invoke } from '@tauri-apps/api/core'
 
-export type HotkeyAction = 'fullscreen' | 'window' | 'region'
+export type HotkeyAction = 'fullscreen' | 'window' | 'region' | 'repeatRegion' | 'record' | 'colorPicker'
 export type HotkeyConfig = Record<HotkeyAction, string>
 
-export const HOTKEY_ACTIONS: HotkeyAction[] = ['fullscreen', 'window', 'region']
+export const HOTKEY_ACTIONS: HotkeyAction[] = ['fullscreen', 'window', 'region', 'repeatRegion', 'record', 'colorPicker']
 
+// Each action fires the event "hotkey-<action>" on the main window (see set_hotkeys in Rust).
 export const DEFAULT_HOTKEYS: HotkeyConfig = {
   fullscreen: 'PrintScreen',
   window: 'Alt+PrintScreen',
   region: 'Control+PrintScreen',
+  repeatRegion: 'Shift+PrintScreen',
+  record: 'Control+Shift+PrintScreen',
+  colorPicker: '',
 }
 
 export interface HotkeyResult {

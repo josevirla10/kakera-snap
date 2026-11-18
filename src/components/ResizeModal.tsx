@@ -1,3 +1,4 @@
+import { useDraggableModal } from '../hooks/useDraggableModal'
 import { useEffect, useState } from 'react'
 import { useEditorStore } from '../store/editorStore'
 import { useLanguage } from '../context/LanguageContext'
@@ -18,6 +19,7 @@ interface ResizeModalProps {
  * (adds/removes space around it, anchored; annotations keep their place).
  */
 export function ResizeModal({ tabId, onClose }: ResizeModalProps) {
+  const drag = useDraggableModal(onClose)
   const { t } = useLanguage()
   const tab = useEditorStore((s) => s.tabs.find((tb) => tb.id === tabId))
   const replaceScreenshot = useEditorStore((s) => s.replaceScreenshot)
@@ -85,9 +87,9 @@ export function ResizeModal({ tabId, onClose }: ResizeModalProps) {
   }
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal resize-modal" onClick={(e) => e.stopPropagation()}>
-        <div className="modal-header">
+    <div className="modal-backdrop" {...drag.backdropProps}>
+      <div className="modal resize-modal" style={drag.modalStyle}>
+        <div className="modal-header" {...drag.headerProps}>
           <span className="modal-title">{t.resizeTitle}</span>
           <button className="modal-close" onClick={onClose}>×</button>
         </div>

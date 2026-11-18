@@ -6,11 +6,16 @@ import { DEFAULT_HOTKEYS, type HotkeyAction, type HotkeyConfig } from '../lib/ho
 import { DEFAULT_FILENAME_PATTERN } from '../lib/filename'
 
 /** File formats the Save dialog offers (encoded in Rust by `save_screenshot`). */
-export const EXPORT_FORMATS = ['png', 'jpg', 'webp', 'bmp', 'tiff', 'gif'] as const
+export const EXPORT_FORMATS = ['png', 'jpg', 'webp', 'bmp', 'tiff', 'gif', 'pdf'] as const
 export type ExportFormat = typeof EXPORT_FORMATS[number]
 
 /** How the main toolbar's actions are shown. */
 export type ToolbarStyle = 'text' | 'icons' | 'both'
+
+/** What happens when a region is selected: ask with a small menu, open it in the editor, or just copy it. */
+export type RegionAction = 'menu' | 'edit' | 'copy'
+
+export type RecordFormat = 'mp4' | 'gif'
 
 export type MonitorSelection =
   | { type: 'primary' }
@@ -44,6 +49,12 @@ interface SettingsStore {
   includeCursor: boolean
   /** Toast when a capture or auto-save happens while the app stays in the background. */
   notifyOnCapture: boolean
+  regionAction: RegionAction
+  /** Last selected region, physical desktop pixels ("repeat last region"). */
+  lastRegion: { x: number; y: number; w: number; h: number } | null
+  recordFormat: RecordFormat
+  recordFps: number
+  recordCursor: boolean
   setMonitorSelection: (sel: MonitorSelection) => void
   setHideOnCapture: (hide: boolean) => void
   setFocusAfterCapture: (focus: boolean) => void
@@ -65,6 +76,11 @@ interface SettingsStore {
   setHistoryEnabled: (v: boolean) => void
   setIncludeCursor: (v: boolean) => void
   setNotifyOnCapture: (v: boolean) => void
+  setRegionAction: (a: RegionAction) => void
+  setLastRegion: (r: { x: number; y: number; w: number; h: number } | null) => void
+  setRecordFormat: (f: RecordFormat) => void
+  setRecordFps: (fps: number) => void
+  setRecordCursor: (v: boolean) => void
 }
 
 const STORAGE_KEY = 'kakera-snap-settings'
@@ -90,6 +106,11 @@ export const useSettingsStore = create<SettingsStore>()(
       historyEnabled: true,
       includeCursor: false,
       notifyOnCapture: true,
+      regionAction: 'menu',
+      lastRegion: null,
+      recordFormat: 'mp4',
+      recordFps: 30,
+      recordCursor: true,
       setMonitorSelection: (sel) => set({ monitorSelection: sel }),
       setHideOnCapture: (hide) => set({ hideOnCapture: hide }),
       setFocusAfterCapture: (focus) => set({ focusAfterCapture: focus }),
@@ -118,6 +139,11 @@ export const useSettingsStore = create<SettingsStore>()(
       setHistoryEnabled: (v) => set({ historyEnabled: v }),
       setIncludeCursor: (v) => set({ includeCursor: v }),
       setNotifyOnCapture: (v) => set({ notifyOnCapture: v }),
+      setRegionAction: (a) => set({ regionAction: a }),
+      setLastRegion: (r) => set({ lastRegion: r }),
+      setRecordFormat: (f) => set({ recordFormat: f }),
+      setRecordFps: (fps) => set({ recordFps: fps }),
+      setRecordCursor: (v) => set({ recordCursor: v }),
     }),
     {
       name: STORAGE_KEY,
