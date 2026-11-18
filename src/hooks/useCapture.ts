@@ -4,7 +4,7 @@ import { save } from '@tauri-apps/plugin-dialog'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
 import { useEditorStore } from '../store/editorStore'
-import { useSettingsStore, EXPORT_FORMATS, type ExportFormat } from '../store/settingsStore'
+import { useSettingsStore, EXPORT_FORMATS, RECORD_QUALITY_BPP, type ExportFormat } from '../store/settingsStore'
 import { buildFileName } from '../lib/filename'
 import { notify } from '../lib/notify'
 import type { Strings } from '../i18n'
@@ -277,11 +277,15 @@ export function useCapture(t: Strings) {
   /** Records a desktop rectangle (physical pixels) with the settings' format/fps/cursor. */
   const beginRecording = async (rect: { x: number; y: number; w: number; h: number }) => {
     setCapturing(false)
-    const { saveFolder, filenamePattern, recordFormat, recordFps, recordCursor } = useSettingsStore.getState()
+    const {
+      recordFolder, filenamePattern, recordFormat, recordFps, recordCursor, recordQuality, recordScale, recordAudio,
+    } = useSettingsStore.getState()
     try {
       await invoke('start_recording', {
         rect, format: recordFormat, fps: recordFps, cursor: recordCursor,
-        folder: saveFolder, baseName: buildFileName(filenamePattern),
+        folder: recordFolder, baseName: buildFileName(filenamePattern),
+        quality: RECORD_QUALITY_BPP[recordQuality], scale: recordScale / 100,
+        audio: recordFormat === 'gif' ? 'none' : recordAudio,
       })
       useEditorStore.getState().setRecording(true)
     } catch (err) {
@@ -328,12 +332,27 @@ export function useCapture(t: Strings) {
       useEditorStore.getState().setRecording(false)
       if (regionHidByUs) await getCurrentWebviewWindow().show().catch(() => {})
       regionHidByUs = false
-      const { path, discarded, error } = event.payload
+      const { discarded, error } = event.payload
+      let path = event.payload.path
       if (error) { flash(`${t.recordFailed}: ${error}`, 6000); return }
       if (discarded || !path) { flash(t.recordDiscarded, 2500); return }
+      // "Ask where to save": move it from the quick-save folder to the chosen place.
+      if (useSettingsStore.getState().recordAskPath) {
+        const ext = path.split('.').pop() ?? 'mp4'
+        const name = path.split(/[\\/]/).pop()
+        const target = await save({ filters: [{ name: ext.toUpperCase(), extensions: [ext] }], defaultPath: name }).catch(() => null)
+        if (target) {
+          try {
+            await invoke('move_file', { from: path, to: target })
+            path = target
+          } catch (err) {
+            flash(`${t.saveFailed}: ${err}`, 5000)
+          }
+        }
+      }
       flash(`${t.recordSaved} ${path}`, 6000)
       notify(t.recordSaved, path)
-      if (useSettingsStore.getState().focusAfterCapture) invoke('reveal_path', { path }).catch(() => {})
+      if (useSettingsStore.getState().recordOpenFolder) invoke('reveal_path', { path }).catch(() => {})
     })
     return () => { un.then((fn) => fn()) }
     // eslint-disable-next-line react-hooks/exhaustive-deps

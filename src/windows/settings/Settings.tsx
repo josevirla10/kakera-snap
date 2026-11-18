@@ -7,6 +7,7 @@ import {
 } from '../../store/settingsStore'
 import type { Language } from '../../i18n'
 import { WatermarkSettings } from './WatermarkSettings'
+import { RecordingSettings } from './RecordingSettings'
 import { AppearanceSettings } from './AppearanceSettings'
 import { HotkeySettings } from './HotkeySettings'
 import { QuickSaveSettings } from './QuickSaveSettings'
@@ -23,15 +24,16 @@ interface MonitorInfo {
   scale: number
 }
 
-type TabId = 'general' | 'appearance' | 'export' | 'watermark' | 'shortcuts' | 'about'
+type TabId = 'general' | 'appearance' | 'export' | 'recording' | 'watermark' | 'shortcuts' | 'about'
 
 const TAB_STORAGE_KEY = 'kakera-snap-settings-tab'
-const TAB_IDS: TabId[] = ['general', 'appearance', 'export', 'watermark', 'shortcuts', 'about']
+const TAB_IDS: TabId[] = ['general', 'appearance', 'export', 'recording', 'watermark', 'shortcuts', 'about']
 
 const TAB_ICONS: Record<TabId, React.ReactNode> = {
   general: <><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></>,
   appearance: <><path d="M12 3a9 9 0 1 0 0 18c1 0 1.6-.8 1.6-1.7 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-.9.8-1.7 1.7-1.7H16a5 5 0 0 0 5-5c0-4-4-7.2-9-7.2z"/><circle cx="7.5" cy="11" r="1.2"/><circle cx="10.5" cy="7" r="1.2"/><circle cx="15.5" cy="7.5" r="1.2"/></>,
   export: <><path d="M12 3v12"/><polyline points="7,10 12,15 17,10"/><path d="M5 21h14"/></>,
+  recording: <><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5" fill="currentColor"/></>,
   watermark: <><path d="M12 3c3.5 4.2 6 7.4 6 10.5a6 6 0 0 1-12 0C6 10.4 8.5 7.2 12 3z"/></>,
   shortcuts: <><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></>,
   about: <><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></>,
@@ -142,7 +144,6 @@ export function Settings() {
     saveAfterCapture, setSaveAfterCapture, historyEnabled, setHistoryEnabled,
     includeCursor, setIncludeCursor, notifyOnCapture, setNotifyOnCapture,
     regionAction, setRegionAction,
-    recordFormat, setRecordFormat, recordFps, setRecordFps, recordCursor, setRecordCursor,
   } = useSettingsStore()
   const [monitors, setMonitors] = useState<MonitorInfo[]>([])
   const [tab, setTab] = useState<TabId>(readSavedTab)
@@ -184,6 +185,7 @@ export function Settings() {
     general: t.settingsTabGeneral,
     appearance: t.settingsAppearanceSection,
     export: t.settingsExportSection,
+    recording: t.settingsRecording,
     watermark: t.settingsWatermarkSection,
     shortcuts: t.settingsShortcutsSection,
     about: t.settingsAboutSection,
@@ -307,25 +309,6 @@ export function Settings() {
               </div>
 
               <div className="field">
-                <label className="field-label">{t.settingsRecording}</label>
-                <div className="wm-segmented">
-                  {(['mp4', 'gif'] as const).map((f) => (
-                    <button key={f} className={recordFormat === f ? 'active' : ''} onClick={() => setRecordFormat(f)}>{f.toUpperCase()}</button>
-                  ))}
-                </div>
-                <div className="wm-segmented" style={{ marginTop: 6 }}>
-                  {[10, 15, 30].map((fps) => (
-                    <button key={fps} className={recordFps === fps ? 'active' : ''} onClick={() => setRecordFps(fps)}>{fps} fps</button>
-                  ))}
-                </div>
-                <label className="radio-option">
-                  <input type="checkbox" checked={recordCursor} onChange={(e) => setRecordCursor(e.target.checked)} />
-                  <span>{t.settingsRecordCursor}</span>
-                </label>
-                <span className="monitor-meta">{t.settingsRecordingHint}</span>
-              </div>
-
-              <div className="field">
                 <label className="field-label">{t.settingsCaptureDelay}</label>
                 <div className="wm-segmented">
                   {[0, 3, 5, 10].map((sec) => (
@@ -416,6 +399,8 @@ export function Settings() {
           </section>
           </>
         )}
+
+        {tab === 'recording' && <RecordingSettings />}
 
         {tab === 'watermark' && <WatermarkSettings />}
 

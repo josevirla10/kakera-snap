@@ -398,6 +398,34 @@ export interface Strings {
   recordScreen: string
   recordWindow: string
   recordRegion: string
+  recFormat: string
+  recFormatMp4: string
+  recFormatMp4Hint: string
+  recFormatHevc: string
+  recFormatHevcHint: string
+  recFormatGif: string
+  recFormatGifHint: string
+  recQuality: string
+  recQualityLow: string
+  recQualityMedium: string
+  recQualityHigh: string
+  recQualityMax: string
+  recQualityHint: string
+  recResolution: string
+  recResolutionHint: string
+  recResolutionGifHint: string
+  recFps: string
+  recAskPath: string
+  recAskPathHint: string
+  recAudio: string
+  recAudioNone: string
+  recAudioSystem: string
+  recAudioMic: string
+  recAudioBoth: string
+  recAudioHint: string
+  recAudioGifHint: string
+  recFolder: string
+  recOpenFolder: string
 }
 
 const en: Strings = {
@@ -789,6 +817,34 @@ const en: Strings = {
   recordScreen: 'Full screen',
   recordWindow: 'A window…',
   recordRegion: 'A selection…',
+  recFormat: 'Format',
+  recFormatMp4: 'MP4 (H.264)',
+  recFormatMp4Hint: 'Plays everywhere: WhatsApp, browsers, editors. Recommended.',
+  recFormatHevc: 'MP4 (H.265 / HEVC)',
+  recFormatHevcHint: 'About half the size for the same quality. Some PCs need the free "HEVC Video Extensions" from the Microsoft Store.',
+  recFormatGif: 'Animated GIF',
+  recFormatGifHint: 'For short clips in chats or docs. Large files; best at low resolution and frame rate.',
+  recQuality: 'Quality',
+  recQualityLow: 'Low',
+  recQualityMedium: 'Medium',
+  recQualityHigh: 'High',
+  recQualityMax: 'Maximum',
+  recQualityHint: 'Higher quality = sharper text and motion, bigger files.',
+  recResolution: 'Resolution',
+  recResolutionHint: 'Size of the video compared to the recorded area. Lower = smaller file and smoother on slow PCs.',
+  recResolutionGifHint: 'GIFs get big fast: 50 % or less is usually best.',
+  recFps: 'Frames per second',
+  recAskPath: 'Ask where to save when the recording ends',
+  recAskPathHint: 'Otherwise it goes to the folder below.',
+  recAudio: 'Sound',
+  recAudioNone: 'None',
+  recAudioSystem: 'System',
+  recAudioMic: 'Microphone',
+  recAudioBoth: 'Both',
+  recAudioHint: 'System = what you hear on the PC (videos, calls, games). Microphone = your default mic (Windows sound settings).',
+  recAudioGifHint: 'GIFs have no sound. Choose MP4 to record audio.',
+  recFolder: 'Save recordings to',
+  recOpenFolder: 'Show the video in its folder when the recording ends',
 }
 
 export default en

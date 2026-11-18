@@ -1,3 +1,4 @@
+import './lib/noBrowserMenus'
 import React from 'react'
 import { useSettingsStore } from './store/settingsStore'
 import { applyThemeNow } from './lib/themes'

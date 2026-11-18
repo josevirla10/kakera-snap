@@ -1,27 +1,60 @@
-//! Screen recording of a desktop rectangle to MP4 (H.264 via Windows Media
-//! Foundation, no extra install) or animated GIF.
+//! Screen recording of a desktop rectangle to MP4 (H.264 or H.265 via Windows
+//! Media Foundation, no extra install for H.264) or animated GIF.
 //!
-//! A capture thread grabs the area at the chosen frame rate and hands frames to
-//! the encoder with their real timestamps, so a slow machine records fewer
-//! frames but the video still plays in real time.
+//! Two threads: one grabs frames on a steady clock (GDI, region only, scaled and
+//! with the cursor drawn in), the other encodes them. If the encoder falls
+//! behind, frames are dropped rather than delaying the capture, and every frame
+//! keeps its real timestamp, so the video always plays in real time.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use image::RgbaImage;
-
 /// Longest recording allowed (safety net if the user forgets it running).
-const MAX_DURATION: Duration = Duration::from_secs(30 * 60);
-/// GIFs get huge fast: wider recordings are scaled down to this.
-const GIF_MAX_WIDTH: u32 = 960;
+#[cfg(windows)]
+const MAX_DURATION: Duration = Duration::from_secs(60 * 60);
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Format {
-    Mp4,
+    H264,
+    Hevc,
     Gif,
+}
+
+impl Format {
+    pub fn parse(s: &str) -> Self {
+        match s {
+            "gif" => Self::Gif,
+            "hevc" => Self::Hevc,
+            _ => Self::H264,
+        }
+    }
+    pub fn extension(self) -> &'static str {
+        if self == Self::Gif { "gif" } else { "mp4" }
+    }
+}
+
+pub struct Options {
+    pub format: Format,
+    pub fps: u32,
+    /// Bits per pixel per frame for MP4 (e.g. 0.1); ignored for GIF.
+    pub quality: f64,
+    /// Output size relative to the area (0.1 – 1).
+    pub scale: f64,
+    pub cursor: bool,
+    /// Sound to record along (MP4 only).
+    pub audio: Vec<crate::audio::Source>,
+}
+
+/// What travels from the capture threads to the encoder thread.
+#[cfg_attr(not(windows), allow(dead_code))]
+enum Msg {
+    /// BGRA frame (top-down rows) and its time on the recording timeline.
+    Video(Vec<u8>, Duration),
+    /// Interleaved 48 kHz stereo 16-bit samples and their start time.
+    Audio(Vec<i16>, Duration),
 }
 
 pub struct Area {
@@ -37,34 +70,157 @@ pub struct Recording {
     paused: Arc<AtomicBool>,
     cancel: Arc<AtomicBool>,
     started: Instant,
-    /// Time spent paused (for the elapsed counter).
-    paused_total: Arc<std::sync::Mutex<Duration>>,
+    paused_total: Arc<Mutex<Duration>>,
     pause_began: Option<Instant>,
     thread: Option<JoinHandle<Result<(), String>>>,
     pub path: PathBuf,
 }
 
 impl Recording {
-    pub fn start(area: Area, format: Format, fps: u32, cursor: bool, path: PathBuf) -> Result<Self, String> {
-        // Fail early if the area isn't on a monitor (the thread finds it again: Monitor isn't Send).
-        xcap::Monitor::from_point(area.x + area.w as i32 / 2, area.y + area.h as i32 / 2)
-            .map_err(|e| e.to_string())?;
-        let stop = Arc::new(AtomicBool::new(false));
-        let paused = Arc::new(AtomicBool::new(false));
-        let cancel = Arc::new(AtomicBool::new(false));
-        let paused_total = Arc::new(std::sync::Mutex::new(Duration::ZERO));
-        let (s, p, c, pt, out) = (stop.clone(), paused.clone(), cancel.clone(), paused_total.clone(), path.clone());
-        let fps = fps.clamp(1, 60);
-        let thread = std::thread::spawn(move || {
-            let result = xcap::Monitor::from_point(area.x + area.w as i32 / 2, area.y + area.h as i32 / 2)
-                .map_err(|e| e.to_string())
-                .and_then(|monitor| run(monitor, area, format, fps, cursor, &out, &s, &p, &pt));
-            if c.load(Ordering::SeqCst) || result.is_err() {
-                let _ = std::fs::remove_file(&out);
+    pub fn start(area: Area, opts: Options, path: PathBuf) -> Result<Self, String> {
+        #[cfg(not(windows))]
+        {
+            let _ = (area, opts, path);
+            Err("Screen recording is only available on Windows".into())
+        }
+        #[cfg(windows)]
+        {
+            use std::sync::atomic::AtomicUsize;
+            use std::sync::mpsc::{channel, sync_channel};
+
+            let stop = Arc::new(AtomicBool::new(false));
+            let paused = Arc::new(AtomicBool::new(false));
+            let cancel = Arc::new(AtomicBool::new(false));
+            let paused_total = Arc::new(Mutex::new(Duration::ZERO));
+
+            // Output size: scaled, and even for H.264/H.265.
+            let scale = opts.scale.clamp(0.1, 1.0);
+            let mut ow = ((area.w as f64 * scale).round() as u32).max(2);
+            let mut oh = ((area.h as f64 * scale).round() as u32).max(2);
+            if opts.format != Format::Gif {
+                ow &= !1;
+                oh &= !1;
             }
-            result
-        });
-        Ok(Self { stop, paused, cancel, started: Instant::now(), paused_total, pause_began: None, thread: Some(thread), path })
+            let fps = opts.fps.clamp(1, 60);
+            let (format, quality, cursor) = (opts.format, opts.quality, opts.cursor);
+            let audio_sources = if format == Format::Gif { Vec::new() } else { opts.audio };
+            let with_audio = !audio_sources.is_empty();
+            let src = (area.x, area.y, area.w as i32, area.h as i32);
+            // One timeline for video and audio: time since start, pauses excluded.
+            let start = Instant::now();
+
+            // Video frames and audio chunks go to the encoder thread. Audio is never
+            // dropped; video frames are when more than a few are already waiting.
+            let (tx, rx) = channel::<Msg>();
+            let video_pending = Arc::new(AtomicUsize::new(0));
+            // The encoder is opened on its own thread (COM objects stay there); the
+            // result comes back so a bad setting (e.g. no HEVC codec) fails right away.
+            let (ready_tx, ready_rx) = sync_channel::<Result<(), String>>(1);
+
+            let (s, p, pt) = (stop.clone(), paused.clone(), paused_total.clone());
+            let (vtx, vp) = (tx.clone(), video_pending.clone());
+            let capture = std::thread::spawn(move || -> Result<Duration, String> {
+                let mut grabber = crate::native::ScreenGrabber::new(src, (ow as i32, oh as i32), cursor)?;
+                let interval = Duration::from_secs_f64(1.0 / fps as f64);
+                let mut next = start;
+                while !s.load(Ordering::SeqCst) {
+                    let now = Instant::now();
+                    if now < next {
+                        std::thread::sleep((next - now).min(Duration::from_millis(20)));
+                        continue;
+                    }
+                    next += interval;
+                    if next < Instant::now() {
+                        next = Instant::now() + interval; // fell behind: skip, don't burst
+                    }
+                    if p.load(Ordering::SeqCst) {
+                        continue;
+                    }
+                    let t = start.elapsed().saturating_sub(*pt.lock().unwrap());
+                    if t > MAX_DURATION {
+                        break;
+                    }
+                    if vp.load(Ordering::SeqCst) >= 4 {
+                        continue; // encoder busy: drop this frame
+                    }
+                    let frame = grabber.grab()?.to_vec();
+                    vp.fetch_add(1, Ordering::SeqCst);
+                    if vtx.send(Msg::Video(frame, t)).is_err() {
+                        break;
+                    }
+                }
+                Ok(start.elapsed().saturating_sub(*pt.lock().unwrap()))
+            });
+
+            // Audio thread (only with sound selected). Its device errors fail the start.
+            let audio_thread = if with_audio {
+                let (s, p, pt, atx) = (stop.clone(), paused.clone(), paused_total.clone(), tx.clone());
+                let (aready_tx, aready_rx) = sync_channel::<Result<(), String>>(1);
+                let handle = std::thread::spawn(move || {
+                    crate::audio::run(
+                        audio_sources,
+                        s,
+                        move || if p.load(Ordering::SeqCst) { None } else { Some(start.elapsed().saturating_sub(*pt.lock().unwrap())) },
+                        move |pcm, t| { let _ = atx.send(Msg::Audio(pcm, t)); },
+                        move |r| { let _ = aready_tx.send(r); },
+                    );
+                });
+                match aready_rx.recv() {
+                    Ok(Ok(())) => Some(handle),
+                    Ok(Err(e)) => { stop.store(true, Ordering::SeqCst); let _ = capture.join(); let _ = handle.join(); return Err(e) }
+                    Err(_) => return Err("audio thread crashed".into()),
+                }
+            } else {
+                None
+            };
+            drop(tx); // the encoder loop ends when every sender is gone
+
+            let c = cancel.clone();
+            let s2 = stop.clone();
+            let out = path.clone();
+            let thread = std::thread::spawn(move || {
+                let opened: Result<Box<dyn Encoder>, String> = match format {
+                    Format::Gif => GifEncoder::new(&out, ow, oh).map(|e| Box::new(e) as Box<dyn Encoder>),
+                    f => Mp4Encoder::new(&out, ow, oh, fps, quality, f == Format::Hevc, with_audio).map(|e| Box::new(e) as Box<dyn Encoder>),
+                };
+                let mut enc = match opened {
+                    Ok(e) => { let _ = ready_tx.send(Ok(())); e }
+                    Err(e) => {
+                        let _ = ready_tx.send(Err(e.clone()));
+                        s2.store(true, Ordering::SeqCst);
+                        let _ = capture.join();
+                        let _ = std::fs::remove_file(&out);
+                        return Err(e);
+                    }
+                };
+                let mut result: Result<(), String> = Ok(());
+                for msg in rx {
+                    let r = match msg {
+                        Msg::Video(frame, t) => { video_pending.fetch_sub(1, Ordering::SeqCst); enc.push(frame, t) }
+                        Msg::Audio(pcm, t) => enc.push_audio(pcm, t),
+                    };
+                    if let Err(e) = r {
+                        result = Err(e);
+                        s2.store(true, Ordering::SeqCst);
+                        break;
+                    }
+                }
+                let end = capture.join().map_err(|_| "capture thread crashed".to_string()).and_then(|r| r);
+                if let Some(a) = audio_thread { let _ = a.join(); }
+                let result = result.and(end).and_then(|end| enc.finish(end));
+                if c.load(Ordering::SeqCst) || result.is_err() {
+                    let _ = std::fs::remove_file(&out);
+                }
+                result
+            });
+
+            match ready_rx.recv() {
+                Ok(Ok(())) => {}
+                Ok(Err(e)) => { let _ = thread.join(); return Err(e) }
+                Err(_) => return Err("recording thread crashed".into()),
+            }
+            Ok(Self { stop, paused, cancel, started: Instant::now(), paused_total, pause_began: None, thread: Some(thread), path })
+        }
     }
 
     pub fn set_paused(&mut self, on: bool) {
@@ -92,6 +248,9 @@ impl Recording {
     /// Stops and finishes the file (or deletes it with `discard`).
     pub fn finish(mut self, discard: bool) -> Result<PathBuf, String> {
         self.cancel.store(discard, Ordering::SeqCst);
+        if let Some(t) = self.pause_began.take() {
+            *self.paused_total.lock().unwrap() += t.elapsed();
+        }
         self.paused.store(false, Ordering::SeqCst);
         self.stop.store(true, Ordering::SeqCst);
         let result = self.thread.take().map(|t| t.join().unwrap_or_else(|_| Err("recording thread crashed".into())));
@@ -100,82 +259,13 @@ impl Recording {
     }
 }
 
-fn grab(monitor: &xcap::Monitor, area: &Area, cursor: bool, w: u32, h: u32) -> Result<RgbaImage, String> {
-    let (mx, my) = (monitor.x().unwrap_or(0), monitor.y().unwrap_or(0));
-    #[allow(unused_mut)]
-    let mut full = monitor.capture_image().map_err(|e| e.to_string())?;
-    #[cfg(windows)]
-    if cursor {
-        crate::native::draw_cursor(&mut full, mx, my);
-    }
-    #[cfg(not(windows))]
-    let _ = cursor;
-    let lx = ((area.x - mx).max(0) as u32).min(full.width().saturating_sub(1));
-    let ly = ((area.y - my).max(0) as u32).min(full.height().saturating_sub(1));
-    let cw = w.min(full.width() - lx);
-    let ch = h.min(full.height() - ly);
-    let mut frame = image::imageops::crop_imm(&full, lx, ly, cw, ch).to_image();
-    // Keep every frame the same size even at the screen edge.
-    if cw != w || ch != h {
-        let mut padded = RgbaImage::new(w, h);
-        image::imageops::overlay(&mut padded, &frame, 0, 0);
-        frame = padded;
-    }
-    Ok(frame)
-}
-
-#[allow(clippy::too_many_arguments)]
-fn run(
-    monitor: xcap::Monitor,
-    area: Area,
-    format: Format,
-    fps: u32,
-    cursor: bool,
-    path: &PathBuf,
-    stop: &AtomicBool,
-    paused: &AtomicBool,
-    paused_total: &std::sync::Mutex<Duration>,
-) -> Result<(), String> {
-    // H.264 needs even dimensions.
-    let (w, h) = match format {
-        Format::Mp4 => ((area.w & !1).max(2), (area.h & !1).max(2)),
-        Format::Gif => (area.w.max(1), area.h.max(1)),
-    };
-    let mut encoder: Box<dyn Encoder> = match format {
-        Format::Mp4 => Box::new(Mp4Encoder::new(path, w, h, fps)?),
-        Format::Gif => Box::new(GifEncoder::new(path, w, h)?),
-    };
-
-    let interval = Duration::from_secs_f64(1.0 / fps as f64);
-    let start = Instant::now();
-    let mut next = start;
-    while !stop.load(Ordering::SeqCst) {
-        let now = Instant::now();
-        if now < next {
-            std::thread::sleep(next - now);
-            continue;
-        }
-        next += interval;
-        if next < Instant::now() {
-            next = Instant::now() + interval; // fell behind: don't try to catch up
-        }
-        if paused.load(Ordering::SeqCst) {
-            continue;
-        }
-        let t = start.elapsed().saturating_sub(*paused_total.lock().unwrap());
-        if t > MAX_DURATION {
-            break;
-        }
-        let frame = grab(&monitor, &area, cursor, w, h)?;
-        encoder.push(frame, t)?;
-    }
-    let end = start.elapsed().saturating_sub(*paused_total.lock().unwrap());
-    encoder.finish(end)
-}
-
 trait Encoder {
-    /// A frame captured at `t` since the start of the recording.
-    fn push(&mut self, frame: RgbaImage, t: Duration) -> Result<(), String>;
+    /// A BGRA frame (top-down rows) captured at `t` since the start of the recording.
+    fn push(&mut self, bgra: Vec<u8>, t: Duration) -> Result<(), String>;
+    /// 48 kHz stereo 16-bit samples starting at `t` (formats without sound ignore it).
+    fn push_audio(&mut self, _pcm: Vec<i16>, _t: Duration) -> Result<(), String> {
+        Ok(())
+    }
     /// `t` = total duration, so the last frame lasts until the end.
     fn finish(self: Box<Self>, t: Duration) -> Result<(), String>;
 }
@@ -184,40 +274,40 @@ trait Encoder {
 
 struct GifEncoder {
     enc: image::codecs::gif::GifEncoder<std::io::BufWriter<std::fs::File>>,
+    w: u32,
+    h: u32,
     /// Frames are written one behind: a frame's delay is only known when the next arrives.
-    pending: Option<(RgbaImage, Duration)>,
-    scale_to: Option<(u32, u32)>,
+    pending: Option<(Vec<u8>, Duration)>,
 }
 
 impl GifEncoder {
+    #[cfg_attr(not(windows), allow(dead_code))]
     fn new(path: &PathBuf, w: u32, h: u32) -> Result<Self, String> {
         let file = std::fs::File::create(path).map_err(|e| e.to_string())?;
         let mut enc = image::codecs::gif::GifEncoder::new_with_speed(std::io::BufWriter::new(file), 10);
         enc.set_repeat(image::codecs::gif::Repeat::Infinite).map_err(|e| e.to_string())?;
-        let scale_to = (w > GIF_MAX_WIDTH).then(|| (GIF_MAX_WIDTH, ((h as f64) * GIF_MAX_WIDTH as f64 / w as f64).round().max(1.0) as u32));
-        Ok(Self { enc, pending: None, scale_to })
+        Ok(Self { enc, w, h, pending: None })
     }
 
-    fn write(&mut self, frame: RgbaImage, delay: Duration) -> Result<(), String> {
-        let frame = match self.scale_to {
-            Some((w, h)) => image::imageops::resize(&frame, w, h, image::imageops::FilterType::Triangle),
-            None => frame,
-        };
+    fn write(&mut self, mut bgra: Vec<u8>, delay: Duration) -> Result<(), String> {
+        for px in bgra.chunks_exact_mut(4) {
+            px.swap(0, 2);
+            px[3] = 255;
+        }
+        let img = image::RgbaImage::from_raw(self.w, self.h, bgra).ok_or("bad frame size")?;
         // GIF delays are in 1/100 s; at least 2 (browsers treat smaller as slow).
         let cs = ((delay.as_millis() as u32 + 5) / 10).max(2);
         let delay = image::Delay::from_numer_denom_ms(cs * 10, 1);
-        self.enc
-            .encode_frame(image::Frame::from_parts(frame, 0, 0, delay))
-            .map_err(|e| e.to_string())
+        self.enc.encode_frame(image::Frame::from_parts(img, 0, 0, delay)).map_err(|e| e.to_string())
     }
 }
 
 impl Encoder for GifEncoder {
-    fn push(&mut self, frame: RgbaImage, t: Duration) -> Result<(), String> {
+    fn push(&mut self, bgra: Vec<u8>, t: Duration) -> Result<(), String> {
         if let Some((prev, pt)) = self.pending.take() {
             self.write(prev, t.saturating_sub(pt))?;
         }
-        self.pending = Some((frame, t));
+        self.pending = Some((bgra, t));
         Ok(())
     }
 
@@ -235,15 +325,15 @@ impl Encoder for GifEncoder {
 struct Mp4Encoder {
     writer: windows::Win32::Media::MediaFoundation::IMFSinkWriter,
     stream: u32,
-    w: u32,
-    h: u32,
+    audio_stream: Option<u32>,
+    len: u32,
     frame_dur: i64,
     last_t: Option<i64>,
 }
 
 #[cfg(windows)]
 impl Mp4Encoder {
-    fn new(path: &PathBuf, w: u32, h: u32, fps: u32) -> Result<Self, String> {
+    fn new(path: &PathBuf, w: u32, h: u32, fps: u32, quality: f64, hevc: bool, audio: bool) -> Result<Self, String> {
         use windows::core::HSTRING;
         use windows::Win32::Media::MediaFoundation::*;
         use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
@@ -252,23 +342,24 @@ impl Mp4Encoder {
         let size = ((w as u64) << 32) | h as u64;
         let rate = ((fps as u64) << 32) | 1;
         let par = (1u64 << 32) | 1;
-        // ~0.2 bits per pixel per frame: crisp text without huge files.
-        let bitrate = ((w as f64 * h as f64 * fps as f64 * 0.2) as u32).clamp(1_000_000, 40_000_000);
+        let bitrate = ((w as f64 * h as f64 * fps as f64 * quality.clamp(0.02, 0.5)) as u32).clamp(500_000, 50_000_000);
 
-        let mk = || -> windows::core::Result<(IMFSinkWriter, u32)> {
+        let mk = || -> windows::core::Result<(IMFSinkWriter, u32, Option<u32>)> {
             unsafe {
                 let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
                 MFStartup(MF_VERSION, MFSTARTUP_FULL)?;
 
                 let mut attrs: Option<IMFAttributes> = None;
-                MFCreateAttributes(&mut attrs, 1)?;
+                MFCreateAttributes(&mut attrs, 2)?;
                 let attrs = attrs.unwrap();
                 attrs.SetUINT32(&MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, 1)?;
+                // We pace frames ourselves; don't let the writer block us.
+                attrs.SetUINT32(&MF_SINK_WRITER_DISABLE_THROTTLING, 1)?;
                 let writer = MFCreateSinkWriterFromURL(&HSTRING::from(path.as_os_str()), None, &attrs)?;
 
                 let out = MFCreateMediaType()?;
                 out.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video)?;
-                out.SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_H264)?;
+                out.SetGUID(&MF_MT_SUBTYPE, if hevc { &MFVideoFormat_HEVC } else { &MFVideoFormat_H264 })?;
                 out.SetUINT32(&MF_MT_AVG_BITRATE, bitrate)?;
                 out.SetUINT32(&MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive.0 as u32)?;
                 out.SetUINT64(&MF_MT_FRAME_SIZE, size)?;
@@ -286,53 +377,102 @@ impl Mp4Encoder {
                 // Positive stride = rows top to bottom (RGB defaults to bottom-up).
                 input.SetUINT32(&MF_MT_DEFAULT_STRIDE, w * 4)?;
                 writer.SetInputMediaType(stream, &input, None)?;
+
+                // Sound: AAC 192 kbps from 48 kHz stereo 16-bit PCM.
+                let audio_stream = if audio {
+                    use crate::audio::{CHANNELS, RATE};
+                    let aout = MFCreateMediaType()?;
+                    aout.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Audio)?;
+                    aout.SetGUID(&MF_MT_SUBTYPE, &MFAudioFormat_AAC)?;
+                    aout.SetUINT32(&MF_MT_AUDIO_BITS_PER_SAMPLE, 16)?;
+                    aout.SetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND, RATE)?;
+                    aout.SetUINT32(&MF_MT_AUDIO_NUM_CHANNELS, CHANNELS)?;
+                    aout.SetUINT32(&MF_MT_AUDIO_AVG_BYTES_PER_SECOND, 24_000)?;
+                    let astream = writer.AddStream(&aout)?;
+                    let ain = MFCreateMediaType()?;
+                    ain.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Audio)?;
+                    ain.SetGUID(&MF_MT_SUBTYPE, &MFAudioFormat_PCM)?;
+                    ain.SetUINT32(&MF_MT_AUDIO_BITS_PER_SAMPLE, 16)?;
+                    ain.SetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND, RATE)?;
+                    ain.SetUINT32(&MF_MT_AUDIO_NUM_CHANNELS, CHANNELS)?;
+                    ain.SetUINT32(&MF_MT_AUDIO_BLOCK_ALIGNMENT, CHANNELS * 2)?;
+                    ain.SetUINT32(&MF_MT_AUDIO_AVG_BYTES_PER_SECOND, RATE * CHANNELS * 2)?;
+                    writer.SetInputMediaType(astream, &ain, None)?;
+                    Some(astream)
+                } else {
+                    None
+                };
                 writer.BeginWriting()?;
-                Ok((writer, stream))
+                Ok((writer, stream, audio_stream))
             }
         };
-        let (writer, stream) = mk().map_err(|e| format!("MP4: {}", e.message()))?;
-        Ok(Self { writer, stream, w, h, frame_dur: 10_000_000 / fps as i64, last_t: None })
-    }
-
-    fn write(&mut self, frame: &RgbaImage, t100: i64, dur: i64) -> windows::core::Result<()> {
-        use windows::Win32::Media::MediaFoundation::*;
-        let len = self.w * self.h * 4;
-        unsafe {
-            let buffer = MFCreateMemoryBuffer(len)?;
-            let mut ptr: *mut u8 = std::ptr::null_mut();
-            buffer.Lock(&mut ptr, None, None)?;
-            let dst = std::slice::from_raw_parts_mut(ptr, len as usize);
-            // RGBA → BGRA (what RGB32 means in memory).
-            for (d, s) in dst.chunks_exact_mut(4).zip(frame.as_raw().chunks_exact(4)) {
-                d[0] = s[2];
-                d[1] = s[1];
-                d[2] = s[0];
-                d[3] = 255;
+        let (writer, stream, audio_stream) = mk().map_err(|e| {
+            let msg = e.message().to_string();
+            if hevc {
+                format!("H.265: {msg} (Windows may need the free \"HEVC Video Extensions\" from the Microsoft Store; H.264 always works)")
+            } else {
+                format!("MP4: {msg}")
             }
-            buffer.Unlock()?;
-            buffer.SetCurrentLength(len)?;
-            let sample = MFCreateSample()?;
-            sample.AddBuffer(&buffer)?;
-            sample.SetSampleTime(t100)?;
-            sample.SetSampleDuration(dur)?;
-            self.writer.WriteSample(self.stream, &sample)
-        }
+        })?;
+        Ok(Self { writer, stream, audio_stream, len: w * h * 4, frame_dur: 10_000_000 / fps as i64, last_t: None })
     }
 }
 
 #[cfg(windows)]
 impl Encoder for Mp4Encoder {
-    fn push(&mut self, frame: RgbaImage, t: Duration) -> Result<(), String> {
+    fn push(&mut self, bgra: Vec<u8>, t: Duration) -> Result<(), String> {
+        use windows::Win32::Media::MediaFoundation::*;
         let mut t100 = (t.as_nanos() / 100) as i64;
-        // Timestamps must increase.
         if let Some(last) = self.last_t {
             if t100 <= last {
-                t100 = last + 1;
+                t100 = last + 1; // timestamps must increase
             }
         }
         self.last_t = Some(t100);
+        let len = self.len;
         let dur = self.frame_dur;
-        self.write(&frame, t100, dur).map_err(|e| format!("MP4: {}", e.message()))
+        let write = || -> windows::core::Result<()> {
+            unsafe {
+                let buffer = MFCreateMemoryBuffer(len)?;
+                let mut ptr: *mut u8 = std::ptr::null_mut();
+                buffer.Lock(&mut ptr, None, None)?;
+                std::ptr::copy_nonoverlapping(bgra.as_ptr(), ptr, (len as usize).min(bgra.len()));
+                buffer.Unlock()?;
+                buffer.SetCurrentLength(len)?;
+                let sample = MFCreateSample()?;
+                sample.AddBuffer(&buffer)?;
+                sample.SetSampleTime(t100)?;
+                sample.SetSampleDuration(dur)?;
+                self.writer.WriteSample(self.stream, &sample)
+            }
+        };
+        write().map_err(|e| format!("MP4: {}", e.message()))
+    }
+
+    fn push_audio(&mut self, pcm: Vec<i16>, t: Duration) -> Result<(), String> {
+        use windows::Win32::Media::MediaFoundation::*;
+        let Some(stream) = self.audio_stream else { return Ok(()) };
+        if pcm.is_empty() {
+            return Ok(());
+        }
+        let bytes = (pcm.len() * 2) as u32;
+        let frames = pcm.len() as i64 / crate::audio::CHANNELS as i64;
+        let write = || -> windows::core::Result<()> {
+            unsafe {
+                let buffer = MFCreateMemoryBuffer(bytes)?;
+                let mut ptr: *mut u8 = std::ptr::null_mut();
+                buffer.Lock(&mut ptr, None, None)?;
+                std::ptr::copy_nonoverlapping(pcm.as_ptr() as *const u8, ptr, bytes as usize);
+                buffer.Unlock()?;
+                buffer.SetCurrentLength(bytes)?;
+                let sample = MFCreateSample()?;
+                sample.AddBuffer(&buffer)?;
+                sample.SetSampleTime((t.as_nanos() / 100) as i64)?;
+                sample.SetSampleDuration(frames * 10_000_000 / crate::audio::RATE as i64)?;
+                self.writer.WriteSample(stream, &sample)
+            }
+        };
+        write().map_err(|e| format!("MP4 audio: {}", e.message()))
     }
 
     fn finish(self: Box<Self>, _t: Duration) -> Result<(), String> {
@@ -349,13 +489,14 @@ struct Mp4Encoder;
 
 #[cfg(not(windows))]
 impl Mp4Encoder {
-    fn new(_: &PathBuf, _: u32, _: u32, _: u32) -> Result<Self, String> {
+    #[allow(dead_code)]
+    fn new(_: &PathBuf, _: u32, _: u32, _: u32, _: f64, _: bool, _: bool) -> Result<Self, String> {
         Err("MP4 recording is only available on Windows".into())
     }
 }
 
 #[cfg(not(windows))]
 impl Encoder for Mp4Encoder {
-    fn push(&mut self, _: RgbaImage, _: Duration) -> Result<(), String> { Ok(()) }
+    fn push(&mut self, _: Vec<u8>, _: Duration) -> Result<(), String> { Ok(()) }
     fn finish(self: Box<Self>, _: Duration) -> Result<(), String> { Ok(()) }
 }

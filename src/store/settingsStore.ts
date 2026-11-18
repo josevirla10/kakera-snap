@@ -15,7 +15,14 @@ export type ToolbarStyle = 'text' | 'icons' | 'both'
 /** What happens when a region is selected: ask with a small menu, open it in the editor, or just copy it. */
 export type RegionAction = 'menu' | 'edit' | 'copy'
 
-export type RecordFormat = 'mp4' | 'gif'
+/** mp4 = H.264 (works everywhere), hevc = H.265 in MP4 (smaller), gif = animated GIF. */
+export type RecordFormat = 'mp4' | 'hevc' | 'gif'
+export type RecordQuality = 'low' | 'medium' | 'high' | 'max'
+/** Sound recorded with MP4 videos. */
+export type RecordAudio = 'none' | 'system' | 'mic' | 'both'
+
+/** MP4 bitrate, as bits per pixel per frame. Screen content compresses well. */
+export const RECORD_QUALITY_BPP: Record<RecordQuality, number> = { low: 0.04, medium: 0.08, high: 0.14, max: 0.25 }
 
 export type MonitorSelection =
   | { type: 'primary' }
@@ -55,6 +62,16 @@ interface SettingsStore {
   recordFormat: RecordFormat
   recordFps: number
   recordCursor: boolean
+  recordQuality: RecordQuality
+  /** Output size in % of the recorded area. */
+  recordScale: number
+  /** Ask where to save each recording when it ends (otherwise: quick-save folder). */
+  recordAskPath: boolean
+  recordAudio: RecordAudio
+  /** Where recordings go; null = Videos\Kakera Snap. */
+  recordFolder: string | null
+  /** Show the new video in Explorer when a recording ends. */
+  recordOpenFolder: boolean
   setMonitorSelection: (sel: MonitorSelection) => void
   setHideOnCapture: (hide: boolean) => void
   setFocusAfterCapture: (focus: boolean) => void
@@ -81,6 +98,12 @@ interface SettingsStore {
   setRecordFormat: (f: RecordFormat) => void
   setRecordFps: (fps: number) => void
   setRecordCursor: (v: boolean) => void
+  setRecordQuality: (q: RecordQuality) => void
+  setRecordScale: (pct: number) => void
+  setRecordAskPath: (v: boolean) => void
+  setRecordAudio: (a: RecordAudio) => void
+  setRecordFolder: (f: string | null) => void
+  setRecordOpenFolder: (v: boolean) => void
 }
 
 const STORAGE_KEY = 'kakera-snap-settings'
@@ -111,6 +134,12 @@ export const useSettingsStore = create<SettingsStore>()(
       recordFormat: 'mp4',
       recordFps: 30,
       recordCursor: true,
+      recordQuality: 'medium',
+      recordScale: 100,
+      recordAskPath: false,
+      recordAudio: 'none',
+      recordFolder: null,
+      recordOpenFolder: true,
       setMonitorSelection: (sel) => set({ monitorSelection: sel }),
       setHideOnCapture: (hide) => set({ hideOnCapture: hide }),
       setFocusAfterCapture: (focus) => set({ focusAfterCapture: focus }),
@@ -141,9 +170,19 @@ export const useSettingsStore = create<SettingsStore>()(
       setNotifyOnCapture: (v) => set({ notifyOnCapture: v }),
       setRegionAction: (a) => set({ regionAction: a }),
       setLastRegion: (r) => set({ lastRegion: r }),
-      setRecordFormat: (f) => set({ recordFormat: f }),
       setRecordFps: (fps) => set({ recordFps: fps }),
       setRecordCursor: (v) => set({ recordCursor: v }),
+      setRecordQuality: (q) => set({ recordQuality: q }),
+      setRecordScale: (pct) => set({ recordScale: pct }),
+      setRecordAskPath: (v) => set({ recordAskPath: v }),
+      setRecordAudio: (a) => set({ recordAudio: a }),
+      setRecordFolder: (f) => set({ recordFolder: f }),
+      setRecordOpenFolder: (v) => set({ recordOpenFolder: v }),
+      // GIF and video use different frame-rate ranges: keep the choice sensible when switching.
+      setRecordFormat: (f) => set((st) => ({
+        recordFormat: f,
+        recordFps: f === 'gif' ? Math.min(st.recordFps, 15) : Math.max(st.recordFps, 15),
+      })),
     }),
     {
       name: STORAGE_KEY,

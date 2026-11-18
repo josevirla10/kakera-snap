@@ -1,5 +1,6 @@
 #[cfg(windows)]
 mod native;
+mod audio;
 mod pdf;
 mod recorder;
 
@@ -272,7 +273,7 @@ fn capture_focused_window(cursor: Option<bool>) -> Result<Option<String>, String
 }
 
 #[tauri::command]
-fn open_settings(app: AppHandle) -> Result<(), String> {
+async fn open_settings(app: AppHandle) -> Result<(), String> {
     // Normally created hidden at startup (tauri.conf.json); rebuild it if it was destroyed.
     let win = match app.get_webview_window("settings") {
         Some(w) => w,
@@ -753,14 +754,13 @@ async fn scroll_capture(rect: PixelRect) -> Result<String, String> {
 /// `action`: "edit" (default, opens it in a tab), "copy" (clipboard only) or
 /// "save" (quick-save only; the main window does it, it owns the settings).
 #[tauri::command]
-fn finish_region_capture(
+async fn finish_region_capture(
     app: AppHandle,
-    state: State<'_, OverlayState>,
     data_url: String,
     action: Option<String>,
     rect: Option<PixelRect>,
 ) -> Result<(), String> {
-    state.0.lock().unwrap().clear();
+    app.state::<OverlayState>().0.lock().unwrap().clear();
 
     // Close first: the clipboard write and the main window's work shouldn't
     // wait behind a frozen full-screen overlay.
@@ -875,7 +875,7 @@ fn open_pin_window(app: &AppHandle, data_url: String, rect: Option<PixelRect>) -
 }
 
 #[tauri::command]
-fn open_pin(app: AppHandle, data_url: String) -> Result<(), String> {
+async fn open_pin(app: AppHandle, data_url: String) -> Result<(), String> {
     open_pin_window(&app, data_url, None)
 }
 
@@ -910,7 +910,7 @@ fn finish_color_pick(app: AppHandle, state: State<'_, OverlayState>, color: Stri
 
 /// Opens an on-screen ruler or protractor near the mouse.
 #[tauri::command]
-fn open_tool(app: AppHandle, kind: String) -> Result<(), String> {
+async fn open_tool(app: AppHandle, kind: String) -> Result<(), String> {
     let (lw, lh) = match kind.as_str() {
         "ruler" => (640.0, 64.0),
         "protractor" => (320.0, 320.0),
@@ -1142,28 +1142,39 @@ fn open_capture_hidden_window(
 /// frame around the area and a small control window (pause / stop).
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
-fn start_recording(
+async fn start_recording(
     app: AppHandle,
-    state: State<'_, RecordingState>,
     rect: PixelRect,
     format: String,
     fps: u32,
     cursor: bool,
     folder: Option<String>,
     base_name: String,
+    quality: Option<f64>,
+    scale: Option<f64>,
+    audio: Option<String>,
 ) -> Result<String, String> {
+    let state = app.state::<RecordingState>();
     let mut slot = state.0.lock().unwrap();
     if slot.is_some() {
         return Err("Already recording".into());
     }
-    let fmt = if format == "gif" { recorder::Format::Gif } else { recorder::Format::Mp4 };
+    let fmt = recorder::Format::parse(&format);
     let dir = match folder.filter(|f| !f.trim().is_empty()) {
         Some(f) => PathBuf::from(f),
-        None => default_folder(&app)?,
+        None => default_video_folder(&app)?,
     };
-    let path = unique_path(&dir, &base_name, if fmt == recorder::Format::Gif { "gif" } else { "mp4" })?;
+    let path = unique_path(&dir, &base_name, fmt.extension())?;
     let area = recorder::Area { x: rect.x, y: rect.y, w: rect.w.max(2), h: rect.h.max(2) };
-    let rec = recorder::Recording::start(area, fmt, fps, cursor, path.clone())?;
+    let opts = recorder::Options {
+        format: fmt,
+        fps,
+        quality: quality.unwrap_or(0.1),
+        scale: scale.unwrap_or(1.0),
+        cursor,
+        audio: audio::parse_sources(audio.as_deref().unwrap_or("none")),
+    };
+    let rec = recorder::Recording::start(area, opts, path.clone())?;
     *slot = Some(rec);
     drop(slot);
 
@@ -1237,6 +1248,30 @@ async fn stop_recording(app: AppHandle, discard: Option<bool>) -> Result<(), Str
     result.map(|_| ())
 }
 
+/// Where recordings go when no folder is set: Videos\Kakera Snap.
+fn default_video_folder(app: &AppHandle) -> Result<PathBuf, String> {
+    Ok(app.path().video_dir().map_err(|e| e.to_string())?.join("Kakera Snap"))
+}
+
+#[tauri::command]
+fn default_record_folder(app: AppHandle) -> Result<String, String> {
+    Ok(default_video_folder(&app)?.to_string_lossy().into_owned())
+}
+
+/// Moves a file ("ask where to save" after a recording). Falls back to copy +
+/// delete when the destination is on another drive.
+#[tauri::command]
+fn move_file(from: String, to: String) -> Result<(), String> {
+    if from == to {
+        return Ok(());
+    }
+    if std::fs::rename(&from, &to).is_err() {
+        std::fs::copy(&from, &to).map_err(|e| e.to_string())?;
+        let _ = std::fs::remove_file(&from);
+    }
+    Ok(())
+}
+
 #[tauri::command]
 fn is_recording(state: State<'_, RecordingState>) -> bool {
     state.0.lock().unwrap().is_some()
@@ -1247,7 +1282,19 @@ fn is_recording(state: State<'_, RecordingState>) -> bool {
 fn reveal_path(path: String) -> Result<(), String> {
     let p = PathBuf::from(&path);
     let mut cmd = std::process::Command::new("explorer");
-    if p.is_dir() { cmd.arg(&path); } else { cmd.arg(format!("/select,{path}")); }
+    if p.is_dir() {
+        cmd.arg(&path);
+    } else {
+        // Explorer wants /select,"<path>" verbatim (paths with spaces); the normal
+        // argument quoting wraps the whole thing and Explorer falls back to Documents.
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.raw_arg(format!("/select,\"{}\"", path.replace('/', "\\")));
+        }
+        #[cfg(not(windows))]
+        cmd.arg(&path);
+    }
     cmd.spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
@@ -1640,6 +1687,8 @@ pub fn run() {
             pause_recording,
             stop_recording,
             is_recording,
+            move_file,
+            default_record_folder,
             quit_app,
             hide_main_window,
         ])

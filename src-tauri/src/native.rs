@@ -312,3 +312,101 @@ pub fn exclude_from_capture(hwnd: isize) {
         let _ = SetWindowDisplayAffinity(HWND(hwnd as *mut core::ffi::c_void), WDA_EXCLUDEFROMCAPTURE);
     }
 }
+
+// ── Fast region grabber (screen recording) ───────────────────────────────────
+
+/// Grabs a desktop rectangle straight into a reusable 32-bit DIB (BGRA, top-down),
+/// optionally scaled by GDI on the way and with the mouse cursor drawn in.
+/// Much faster than capturing the whole monitor and cropping every frame.
+pub struct ScreenGrabber {
+    screen: windows::Win32::Graphics::Gdi::HDC,
+    mem: windows::Win32::Graphics::Gdi::HDC,
+    bmp: windows::Win32::Graphics::Gdi::HBITMAP,
+    old: windows::Win32::Graphics::Gdi::HGDIOBJ,
+    bits: *mut u8,
+    src: (i32, i32, i32, i32),
+    out: (i32, i32),
+    cursor: bool,
+}
+
+impl ScreenGrabber {
+    /// `src` = desktop rect (physical px); `out` = size of the frames produced.
+    pub fn new(src: (i32, i32, i32, i32), out: (i32, i32), cursor: bool) -> Result<Self, String> {
+        use windows::Win32::Graphics::Gdi::*;
+        unsafe {
+            let screen = GetDC(None);
+            if screen.is_invalid() {
+                return Err("GetDC failed".into());
+            }
+            let mem = CreateCompatibleDC(Some(screen));
+            let bmi = BITMAPINFO {
+                bmiHeader: BITMAPINFOHEADER {
+                    biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                    biWidth: out.0,
+                    biHeight: -out.1, // negative = top-down rows
+                    biPlanes: 1,
+                    biBitCount: 32,
+                    biCompression: BI_RGB.0,
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            let mut bits: *mut core::ffi::c_void = std::ptr::null_mut();
+            let bmp = CreateDIBSection(Some(mem), &bmi, DIB_RGB_COLORS, &mut bits, None, 0)
+                .map_err(|e| e.message().to_string())?;
+            let old = SelectObject(mem, bmp.into());
+            if out != (src.2, src.3) {
+                SetStretchBltMode(mem, HALFTONE);
+                let _ = SetBrushOrgEx(mem, 0, 0, None);
+            }
+            Ok(Self { screen, mem, bmp, old, bits: bits as *mut u8, src, out, cursor })
+        }
+    }
+
+    /// Captures a frame; the slice is valid until the next call.
+    pub fn grab(&mut self) -> Result<&[u8], String> {
+        use windows::Win32::Graphics::Gdi::*;
+        use windows::Win32::UI::WindowsAndMessaging::{
+            DrawIconEx, GetCursorInfo, GetIconInfo, CURSORINFO, CURSOR_SHOWING, DI_NORMAL, HICON, ICONINFO,
+        };
+        let (sx, sy, sw, sh) = self.src;
+        let (ow, oh) = self.out;
+        unsafe {
+            let rop = ROP_CODE(SRCCOPY.0 | CAPTUREBLT.0);
+            if (ow, oh) == (sw, sh) {
+                BitBlt(self.mem, 0, 0, ow, oh, Some(self.screen), sx, sy, rop).map_err(|e| e.message().to_string())?;
+            } else {
+                let _ = StretchBlt(self.mem, 0, 0, ow, oh, Some(self.screen), sx, sy, sw, sh, rop);
+            }
+            if self.cursor {
+                let mut ci = CURSORINFO { cbSize: std::mem::size_of::<CURSORINFO>() as u32, ..Default::default() };
+                if GetCursorInfo(&mut ci).is_ok() && (ci.flags.0 & CURSOR_SHOWING.0) != 0 {
+                    let hicon = HICON(ci.hCursor.0);
+                    let mut ii = ICONINFO::default();
+                    if GetIconInfo(hicon, &mut ii).is_ok() {
+                        if !ii.hbmColor.is_invalid() { let _ = DeleteObject(ii.hbmColor.into()); }
+                        if !ii.hbmMask.is_invalid() { let _ = DeleteObject(ii.hbmMask.into()); }
+                        let k = ow as f64 / sw as f64;
+                        let x = ((ci.ptScreenPos.x - sx) as f64 * k) as i32 - ii.xHotspot as i32;
+                        let y = ((ci.ptScreenPos.y - sy) as f64 * k) as i32 - ii.yHotspot as i32;
+                        let _ = DrawIconEx(self.mem, x, y, hicon, 0, 0, 0, None, DI_NORMAL);
+                    }
+                }
+            }
+            let _ = GdiFlush();
+            Ok(std::slice::from_raw_parts(self.bits, (ow * oh * 4) as usize))
+        }
+    }
+}
+
+impl Drop for ScreenGrabber {
+    fn drop(&mut self) {
+        use windows::Win32::Graphics::Gdi::*;
+        unsafe {
+            SelectObject(self.mem, self.old);
+            let _ = DeleteObject(self.bmp.into());
+            let _ = DeleteDC(self.mem);
+            ReleaseDC(None, self.screen);
+        }
+    }
+}
