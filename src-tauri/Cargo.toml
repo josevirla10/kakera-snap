@@ -26,6 +26,7 @@ fontdb = "0.23"
 tauri-plugin-autostart = "2"
 tauri-plugin-notification = "2"
 tauri-plugin-single-instance = "2"
+tauri-plugin-window-state = "2"
 
 # Native Windows APIs: cursor drawing, OCR (Windows.Media.Ocr), scroll input.
 # Same major version xcap already pulls in, so nothing new gets compiled twice.

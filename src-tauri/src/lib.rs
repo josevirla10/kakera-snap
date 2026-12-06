@@ -1643,6 +1643,19 @@ pub fn run() {
         .manage(RecordingState(Mutex::new(None)))
         .manage(MeterState(Mutex::new(None)))
         .manage(HotkeyState(Mutex::new(HashMap::new())))
+        // Remember the main window's size/position/maximized across launches.
+        // Visibility is left out so "--hidden" (autostart) and the tray keep control of it;
+        // other windows (overlays, pins, tools, settings) keep their computed geometry.
+        .plugin(
+            tauri_plugin_window_state::Builder::new()
+                .with_state_flags(
+                    tauri_plugin_window_state::StateFlags::SIZE
+                        | tauri_plugin_window_state::StateFlags::POSITION
+                        | tauri_plugin_window_state::StateFlags::MAXIMIZED,
+                )
+                .with_filter(|label| label == "main")
+                .build(),
+        )
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_autostart::init(
