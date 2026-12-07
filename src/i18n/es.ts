@@ -30,6 +30,8 @@ const es: Strings = {
   noBorder: 'Sin borde',
   strokeWidthLabel: 'Grosor del borde',
   textOutlineLabel: 'Grosor del contorno',
+  numberNextLabel: 'Siguiente número',
+  numberValueLabel: 'Número del marcador seleccionado',
   fillLabel: 'Relleno',
   noFill: 'Sin relleno',
   fillSameColor: 'Color actual',

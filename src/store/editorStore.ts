@@ -144,6 +144,8 @@ interface EditorStore {
   updateAnnotations: (tabId: string, annotations: Annotation[]) => void
   deleteAnnotations: (tabId: string, ids: string[]) => void
   nextNumberValue: (tabId: string) => number
+  /** Sets the value the next number marker will get (start or continue a sequence). */
+  setNumberCounter: (tabId: string, value: number) => void
   replaceScreenshot: (tabId: string, screenshot: ScreenshotData, annotations: Annotation[]) => void
   reorderAnnotation: (tabId: string, id: string, order: LayerOrder) => void
 
@@ -364,6 +366,14 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       ),
     }))
     return value
+  },
+
+  setNumberCounter: (tabId, value) => {
+    set((state) => ({
+      tabs: state.tabs.map((t) =>
+        t.id === tabId ? { ...t, numberCounter: Math.max(0, Math.round(value)) } : t,
+      ),
+    }))
   },
 
   replaceScreenshot: (tabId, screenshot, annotations) => {

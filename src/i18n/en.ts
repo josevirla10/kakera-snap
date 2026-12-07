@@ -28,6 +28,8 @@ export interface Strings {
   noBorder: string
   strokeWidthLabel: string
   textOutlineLabel: string
+  numberNextLabel: string
+  numberValueLabel: string
   fillLabel: string
   noFill: string
   fillSameColor: string
@@ -473,6 +475,8 @@ const en: Strings = {
   noBorder: 'No border',
   strokeWidthLabel: 'Stroke width',
   textOutlineLabel: 'Outline width',
+  numberNextLabel: 'Next number',
+  numberValueLabel: 'Number of the selected marker',
   fillLabel: 'Fill',
   noFill: 'No fill',
   fillSameColor: 'Current color',

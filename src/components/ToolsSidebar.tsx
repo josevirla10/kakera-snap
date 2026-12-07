@@ -115,7 +115,7 @@ export function ToolsSidebar() {
     setActiveTool, setActiveColor, setStrokeWidth, setFontSize, setFontFamily, setFontStyle,
     setShapeKind, setHighlightOpacity, setTextOutlineWidth, setTextOutlineColor, setFillColor,
     setSpotlightShape, setSpotlightOpacity, setMagnifyZoom,
-    updateAnnotation,
+    updateAnnotation, setNumberCounter,
   } = useEditorStore()
 
   const [showShapePicker, setShowShapePicker] = useState(false)
@@ -148,6 +148,15 @@ export function ToolsSidebar() {
   const selectedArrow = selectedAnn?.type === 'arrow' ? selectedAnn : null
   const selectedSpotlight = selectedAnn?.type === 'spotlight' ? selectedAnn : null
   const selectedMagnify = selectedAnn?.type === 'magnify' ? selectedAnn : null
+  const selectedNumber = selectedAnn?.type === 'number' ? selectedAnn : null
+
+  /** With a marker selected, edits its value and continues the sequence from it;
+   *  otherwise sets the number the next marker will get. */
+  const handleNumberValue = (v: number) => {
+    if (!activeTabId) return
+    if (selectedNumber) updateAnnotation(activeTabId, { ...selectedNumber, value: v })
+    setNumberCounter(activeTabId, selectedNumber ? v + 1 : v)
+  }
 
   const setArrowHead = (head: 'none' | 'end' | 'both') => {
     if (selectedArrow && activeTabId) updateAnnotation(activeTabId, { ...selectedArrow, head })
@@ -523,6 +532,22 @@ export function ToolsSidebar() {
             <span className="text-size-val">
               {Math.round((selectedSpotlight ? selectedSpotlight.opacity : spotlightOpacity) * 100)}%
             </span>
+          </div>
+          <div className="sidebar-divider"/>
+        </>
+      )}
+
+      {/* Number markers: start / continue the sequence */}
+      {(selectedNumber || (!selectedAnn && activeTool === 'number')) && activeTab && (
+        <>
+          <div className="sidebar-section">
+            <span className="text-size-val">{selectedNumber ? '#' : '→ #'}</span>
+            <NumberStepper
+              value={selectedNumber ? selectedNumber.value : activeTab.numberCounter}
+              min={0} max={999}
+              onChange={handleNumberValue}
+              title={selectedNumber ? t.numberValueLabel : t.numberNextLabel}
+            />
           </div>
           <div className="sidebar-divider"/>
         </>
