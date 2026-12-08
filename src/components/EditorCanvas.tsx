@@ -61,6 +61,7 @@ interface CropRect {
 }
 
 const BADGE_RADIUS = 16
+const badgeRadius = (ann: NumberAnnotation) => ann.radius ?? BADGE_RADIUS
 const ZOOM_STEP = 1.5
 
 function applyMoveDelta(ann: Annotation, dx: number, dy: number): Annotation {
@@ -147,6 +148,13 @@ function computeResize(originAnn: Annotation, handle: string, dx: number, dy: nu
   }
   if (originAnn.type === 'magnify' && handle === 'src') {
     return { ...originAnn, sx: originAnn.sx + dx, sy: originAnn.sy + dy }
+  }
+  if (originAnn.type === 'number') {
+    // Number badges grow/shrink around their center.
+    const sx = handle.includes('w') ? -dx : dx
+    const sy = handle.includes('n') ? -dy : dy
+    const radius = Math.min(300, Math.max(6, badgeRadius(originAnn) + Math.max(sx, sy)))
+    return { ...originAnn, radius }
   }
   if (originAnn.type === 'stamp' || originAnn.type === 'magnify') {
     // Stamps and magnifier lenses keep their proportions: scale by the larger drag component and
@@ -310,6 +318,7 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
     spotlightShape,
     spotlightOpacity,
     magnifyZoom,
+    numberRadius,
     setActiveColor,
     addAnnotation,
     deleteAnnotation,
@@ -456,7 +465,11 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
       const result = resize.lastResult
       resizeDragRef.current = null
       setResizePreview(null)
-      if (result) useEditorStore.getState().updateAnnotation(tabIdRef.current, result)
+      if (result) {
+        useEditorStore.getState().updateAnnotation(tabIdRef.current, result)
+        // New markers keep the size of the last one resized.
+        if (result.type === 'number') useEditorStore.getState().setNumberRadius(Math.round(badgeRadius(result)))
+      }
     }
 
     const finalizeRotate = () => {
@@ -774,7 +787,7 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
       return
     }
     if (activeTool === 'number') {
-      addAnnotation(tabId, { id: crypto.randomUUID(), type: 'number', color: activeColor, x: pos.x, y: pos.y, value: nextNumberValue(tabId) })
+      addAnnotation(tabId, { id: crypto.randomUUID(), type: 'number', color: activeColor, x: pos.x, y: pos.y, value: nextNumberValue(tabId), radius: numberRadius })
       return
     }
     if (activeTool === 'stamp') {
@@ -1193,7 +1206,10 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
       const node = textNodeRefs.current.get(ann.id)
       return { x: ann.x, y: ann.y, width: node?.width() ?? 1, height: node?.height() ?? 1 }
     }
-    if (ann.type === 'number') return { x: ann.x - BADGE_RADIUS, y: ann.y - BADGE_RADIUS, width: BADGE_RADIUS * 2, height: BADGE_RADIUS * 2 }
+    if (ann.type === 'number') {
+      const r = badgeRadius(ann)
+      return { x: ann.x - r, y: ann.y - r, width: r * 2, height: r * 2 }
+    }
     return annotationBounds(ann)
   }
 
@@ -1382,6 +1398,10 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
 
   const renderNumber = (ann: NumberAnnotation) => {
     const { dx, dy } = pd(ann.id)
+    const r = badgeRadius(liveAnn(ann) as NumberAnnotation)
+    const label = String(ann.value)
+    // Shrink the font a bit for 3+ digit numbers so they stay inside the circle.
+    const fontSize = r * (label.length >= 3 ? 0.62 : 0.8)
     return (
       <Group
         key={ann.id} id={ann.id}
@@ -1389,16 +1409,16 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
         onClick={() => { if (activeTool === 'select') setSelectedId(ann.id) }}
         onMouseDown={(e) => { if (activeTool === 'select') startAnnDrag(e, ann) }}
       >
-        <Circle radius={BADGE_RADIUS} fill={ann.color}
+        <Circle radius={r} fill={ann.color}
           stroke={isSel(ann.id) ? '#4fc3f7' : undefined}
           strokeWidth={isSel(ann.id) ? 2.5 : undefined}
           shadowColor="black" shadowBlur={4} shadowOpacity={0.4}
         />
-        <Text text={String(ann.value)} fontSize={13} fontStyle="bold"
+        <Text text={label} fontSize={fontSize} fontStyle="bold"
           fontFamily="system-ui, -apple-system, sans-serif" fill="white"
           align="center" verticalAlign="middle"
-          width={BADGE_RADIUS * 2} height={BADGE_RADIUS * 2}
-          offsetX={BADGE_RADIUS} offsetY={BADGE_RADIUS} listening={false}
+          width={r * 2} height={r * 2}
+          offsetX={r} offsetY={r} listening={false}
         />
       </Group>
     )
@@ -1797,6 +1817,25 @@ export function EditorCanvas({ tabId, dataUrl, annotations, stageRef, onCopy, on
               onMouseDown={(e) => startResizeDrag(e, ann, 'p3')}
             />
           )}
+        </>
+      )
+    }
+
+    if (a.type === 'number') {
+      const n = a as NumberAnnotation
+      const r = badgeRadius(n)
+      const corners = [
+        { id: 'nw', x: n.x - r, y: n.y - r }, { id: 'ne', x: n.x + r, y: n.y - r },
+        { id: 'sw', x: n.x - r, y: n.y + r }, { id: 'se', x: n.x + r, y: n.y + r },
+      ]
+      return (
+        <>
+          {corners.map((c) => (
+            <Rect key={`h-${c.id}`} x={c.x + dx - R} y={c.y + dy - R} width={R * 2} height={R * 2}
+              fill="white" stroke="#4fc3f7" strokeWidth={SW} hitStrokeWidth={R * 2}
+              onMouseDown={(e) => startResizeDrag(e, ann, c.id)}
+            />
+          ))}
         </>
       )
     }

@@ -110,11 +110,11 @@ export function ToolsSidebar() {
   const {
     activeTool, activeColor, strokeWidth, fontSize, fontFamily, fontStyle,
     shapeKind, highlightOpacity, textOutlineWidth, textOutlineColor, fillColor,
-    spotlightShape, spotlightOpacity, magnifyZoom,
+    spotlightShape, spotlightOpacity, magnifyZoom, numberRadius,
     selectedId, activeTabId, tabs,
     setActiveTool, setActiveColor, setStrokeWidth, setFontSize, setFontFamily, setFontStyle,
     setShapeKind, setHighlightOpacity, setTextOutlineWidth, setTextOutlineColor, setFillColor,
-    setSpotlightShape, setSpotlightOpacity, setMagnifyZoom,
+    setSpotlightShape, setSpotlightOpacity, setMagnifyZoom, setNumberRadius,
     updateAnnotation, setNumberCounter,
   } = useEditorStore()
 
@@ -156,6 +156,13 @@ export function ToolsSidebar() {
     if (!activeTabId) return
     if (selectedNumber) updateAnnotation(activeTabId, { ...selectedNumber, value: v })
     setNumberCounter(activeTabId, selectedNumber ? v + 1 : v)
+  }
+
+  /** Marker size (shown as diameter); also used for the next markers. */
+  const handleNumberSize = (diameter: number) => {
+    const radius = diameter / 2
+    setNumberRadius(radius)
+    if (activeTabId && selectedNumber) updateAnnotation(activeTabId, { ...selectedNumber, radius })
   }
 
   const setArrowHead = (head: 'none' | 'end' | 'both') => {
@@ -547,6 +554,15 @@ export function ToolsSidebar() {
               min={0} max={999}
               onChange={handleNumberValue}
               title={selectedNumber ? t.numberValueLabel : t.numberNextLabel}
+            />
+          </div>
+          <div className="sidebar-section">
+            <span className="text-size-val">⌀</span>
+            <NumberStepper
+              value={Math.round((selectedNumber ? (selectedNumber.radius ?? 16) : numberRadius) * 2)}
+              min={12} max={600}
+              onChange={handleNumberSize}
+              title={t.numberSizeLabel}
             />
           </div>
           <div className="sidebar-divider"/>

@@ -71,6 +71,8 @@ export interface NumberAnnotation {
   x: number
   y: number
   value: number
+  /** Badge radius in image px (default 16). */
+  radius?: number
 }
 
 export interface BlurAnnotation {

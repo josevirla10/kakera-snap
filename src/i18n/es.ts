@@ -32,6 +32,7 @@ const es: Strings = {
   textOutlineLabel: 'Grosor del contorno',
   numberNextLabel: 'Siguiente número',
   numberValueLabel: 'Número del marcador seleccionado',
+  numberSizeLabel: 'Tamaño del marcador',
   fillLabel: 'Relleno',
   noFill: 'Sin relleno',
   fillSameColor: 'Color actual',

@@ -106,6 +106,7 @@ interface EditorStore {
   spotlightShape: 'rect' | 'ellipse'
   spotlightOpacity: number
   magnifyZoom: number
+  numberRadius: number
 
   addTab: (screenshot: ScreenshotData, captureType: Tab['captureType'], opts?: AddTabOptions) => string
   closeTab: (id: string) => void
@@ -135,6 +136,7 @@ interface EditorStore {
   setSpotlightShape: (s: 'rect' | 'ellipse') => void
   setSpotlightOpacity: (o: number) => void
   setMagnifyZoom: (z: number) => void
+  setNumberRadius: (r: number) => void
 
   addAnnotation: (tabId: string, annotation: Annotation) => void
   updateAnnotation: (tabId: string, annotation: Annotation) => void
@@ -178,6 +180,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   spotlightShape: 'ellipse',
   spotlightOpacity: 0.6,
   magnifyZoom: 2,
+  numberRadius: 16,
 
   addTab: (screenshot, captureType, opts = {}) => {
     const id = crypto.randomUUID()
@@ -261,6 +264,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   setSpotlightShape: (s) => set({ spotlightShape: s }),
   setSpotlightOpacity: (o) => set({ spotlightOpacity: o }),
   setMagnifyZoom: (z) => set({ magnifyZoom: z }),
+  setNumberRadius: (r) => set({ numberRadius: r }),
 
   addAnnotation: (tabId, annotation) => {
     set((state) => ({
@@ -440,3 +444,33 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     }))
   },
 }))
+
+/**
+ * Keeps each tab's number counter in step with its markers: removing the latest
+ * marker(s) (delete, cut, undo) lets the sequence continue from there again, and
+ * markers coming back (redo, paste) past the counter push it forward. Markers removed
+ * from the middle of the sequence leave the counter alone.
+ */
+useEditorStore.subscribe((state, prev) => {
+  let changed = false
+  const tabs = state.tabs.map((tab) => {
+    const before = prev.tabs.find((t) => t.id === tab.id)
+    if (!before || before.annotations === tab.annotations) return tab
+    const prevNums = new Map<string, number>()
+    for (const a of before.annotations) if (a.type === 'number') prevNums.set(a.id, a.value)
+    const nextNums = new Map<string, number>()
+    for (const a of tab.annotations) if (a.type === 'number') nextNums.set(a.id, a.value)
+
+    let counter = tab.numberCounter
+    for (const [id, v] of nextNums) if (!prevNums.has(id) && v >= counter) counter = v + 1
+    const removed = new Set<number>()
+    for (const [id, v] of prevNums) if (!nextNums.has(id)) removed.add(v)
+    const remaining = new Set(nextNums.values())
+    while (counter > 1 && removed.has(counter - 1) && !remaining.has(counter - 1)) counter--
+
+    if (counter === tab.numberCounter) return tab
+    changed = true
+    return { ...tab, numberCounter: counter }
+  })
+  if (changed) useEditorStore.setState({ tabs })
+})

@@ -41,7 +41,7 @@ export function scaleAnnotation(ann: Annotation, sx: number, sy: number): Annota
         outlineWidth: ann.outlineWidth !== undefined ? ann.outlineWidth * k : undefined,
       }
     case 'number':
-      return { ...ann, x: ann.x * sx, y: ann.y * sy }
+      return { ...ann, x: ann.x * sx, y: ann.y * sy, radius: Math.max(6, (ann.radius ?? 16) * k) }
     case 'textbox':
       return {
         ...box(ann), strokeWidth: ann.strokeWidth * k, fontSize: Math.max(6, Math.round(ann.fontSize * k)),

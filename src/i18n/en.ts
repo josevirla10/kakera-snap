@@ -30,6 +30,7 @@ export interface Strings {
   textOutlineLabel: string
   numberNextLabel: string
   numberValueLabel: string
+  numberSizeLabel: string
   fillLabel: string
   noFill: string
   fillSameColor: string
@@ -477,6 +478,7 @@ const en: Strings = {
   textOutlineLabel: 'Outline width',
   numberNextLabel: 'Next number',
   numberValueLabel: 'Number of the selected marker',
+  numberSizeLabel: 'Marker size',
   fillLabel: 'Fill',
   noFill: 'No fill',
   fillSameColor: 'Current color',
