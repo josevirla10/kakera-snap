@@ -31,6 +31,10 @@ export interface Strings {
   numberNextLabel: string
   numberValueLabel: string
   numberSizeLabel: string
+  trayShow: string
+  trayCapture: string
+  trayRegion: string
+  trayQuit: string
   fillLabel: string
   noFill: string
   fillSameColor: string
@@ -479,6 +483,10 @@ const en: Strings = {
   numberNextLabel: 'Next number',
   numberValueLabel: 'Number of the selected marker',
   numberSizeLabel: 'Marker size',
+  trayShow: 'Show / Hide',
+  trayCapture: 'Capture Screen',
+  trayRegion: 'Capture Region',
+  trayQuit: 'Quit Kakera Snap',
   fillLabel: 'Fill',
   noFill: 'No fill',
   fillSameColor: 'Current color',

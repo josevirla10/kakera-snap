@@ -63,6 +63,13 @@ function App() {
   const [combining, setCombining] = useState(false)
   const [quickFolder, setQuickFolder] = useState<string | null>(null)
 
+  // The tray menu is native (built in Rust): keep its labels in the app language.
+  useEffect(() => {
+    invoke('set_tray_labels', {
+      labels: { show: t.trayShow, capture: t.trayCapture, region: t.trayRegion, quit: t.trayQuit },
+    }).catch(() => {})
+  }, [t])
+
   // OCR requests from the editor (crop selection) carry the region as a data URL.
   useEffect(() => {
     const onOcr = (e: Event) => setOcrImage((e as CustomEvent<string>).detail)

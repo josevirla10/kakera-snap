@@ -989,6 +989,21 @@ fn quit_app(app: AppHandle) {
     app.exit(0);
 }
 
+/// The tray menu's items, kept so their text can follow the app language.
+struct TrayMenuState(Mutex<Vec<(String, tauri::menu::MenuItem<tauri::Wry>)>>);
+
+/// Sets the tray menu labels (id → text); the main window calls it on start and
+/// whenever the language changes.
+#[tauri::command]
+fn set_tray_labels(state: tauri::State<TrayMenuState>, labels: HashMap<String, String>) {
+    let items = state.0.lock().unwrap();
+    for (id, item) in items.iter() {
+        if let Some(text) = labels.get(id) {
+            let _ = item.set_text(text);
+        }
+    }
+}
+
 /// Hides the main window to the tray (what closing it does once the
 /// unsaved-changes check passed).
 #[tauri::command]
@@ -1643,6 +1658,7 @@ pub fn run() {
         .manage(RecordingState(Mutex::new(None)))
         .manage(MeterState(Mutex::new(None)))
         .manage(HotkeyState(Mutex::new(HashMap::new())))
+        .manage(TrayMenuState(Mutex::new(Vec::new())))
         // Remember the main window's size/position/maximized across launches.
         // Visibility is left out so "--hidden" (autostart) and the tray keep control of it;
         // other windows (overlays, pins, tools, settings) keep their computed geometry.
@@ -1722,6 +1738,12 @@ pub fn run() {
             let sep = tauri::menu::PredefinedMenuItem::separator(app)?;
             let quit_item = tauri::menu::MenuItem::with_id(app, "quit", "Quit Kakera Snap", true, None::<&str>)?;
             let menu = tauri::menu::Menu::with_items(app, &[&show_item, &capture_item, &region_item, &sep, &quit_item])?;
+            *app.state::<TrayMenuState>().0.lock().unwrap() = vec![
+                ("show".into(), show_item.clone()),
+                ("capture".into(), capture_item.clone()),
+                ("region".into(), region_item.clone()),
+                ("quit".into(), quit_item.clone()),
+            ];
 
             if let Some(icon) = app.default_window_icon() {
                 tauri::tray::TrayIconBuilder::new()
@@ -1771,6 +1793,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            set_tray_labels,
             get_monitors,
             capture_fullscreen,
             capture_monitor,
