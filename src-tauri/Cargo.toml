@@ -3,6 +3,7 @@ name = "kakera-snap"
 version = "0.2.0"
 description = "Kakera Snap — Screenshot and annotation tool by Kakera Labs"
 authors = ["Kakera Labs"]
+license = "GPL-3.0-or-later"
 edition = "2021"
 
 [lib]

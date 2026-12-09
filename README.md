@@ -16,6 +16,7 @@ Parte del ecosistema **Kakera Labs**.
 ![Tauri](https://img.shields.io/badge/Tauri-2-24c8db)
 ![React](https://img.shields.io/badge/React-19-61dafb)
 ![Plataforma](https://img.shields.io/badge/plataforma-Windows-0078d4)
+![Licencia](https://img.shields.io/badge/licencia-GPL--3.0-blue)
 
 **[⬇ Descargar la última versión](https://github.com/josevirla10/kakera-snap/releases/latest)**
 
@@ -43,6 +44,7 @@ Parte del ecosistema **Kakera Labs**.
 - [Desarrollo](#desarrollo)
 - [Estructura del proyecto](#estructura-del-proyecto)
 - [Problemas conocidos](#problemas-conocidos)
+- [Licencia](#licencia)
 
 ---
 
@@ -496,10 +498,18 @@ src/
 - **Marco y barra de grabación visibles en el video:** ocultarlos de la captura requiere Windows 10 versión 2004 o posterior.
 - **Instalador sin firmar:** Windows SmartScreen puede avisar al instalar; *Más información → Ejecutar de todas formas*.
 
+## Licencia
+
+[GPL-3.0](LICENSE) © 2026 Kakera Labs.
+
+Kakera Snap es software libre y gratuito: podés usarlo para lo que quieras, estudiarlo, modificarlo y compartirlo. Si distribuís la app o una versión modificada, tenés que mantener los créditos y el aviso de copyright, publicar el código fuente completo y hacerlo bajo esta misma licencia.
+
+La app se ofrece **"tal cual", sin garantías** de ningún tipo (ver [LICENSE](LICENSE)).
+
 ---
 
 <div align="center">
 
-© Kakera Labs
+© 2026 Kakera Labs
 
 </div>
