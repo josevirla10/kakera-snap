@@ -1342,6 +1342,12 @@ body {
   color: var(--text-muted);
 }
 
+.toolbar-menu-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--border);
+}
+
 /* ── Empty state extras ──────────────────────────────── */
 .empty-sub {
   font-size: 12px !important;

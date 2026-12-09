@@ -316,10 +316,11 @@ export function useCapture(t: Strings) {
   }
 
   /**
-   * Starts a recording of the whole screen (the monitor chosen in Settings), a
-   * window (click it) or a selection (drag) — or stops the one running.
+   * Starts a recording of a whole screen (`monitor`, or the one chosen in
+   * Settings), all screens together, a window (click it) or a selection (drag)
+   * — or stops the one running.
    */
-  const startRecording = async (what: 'screen' | 'window' | 'region' = 'region') => {
+  const startRecording = async (what: 'screen' | 'allScreens' | 'window' | 'region' = 'region', monitor?: number) => {
     if (await invoke<boolean>('is_recording').catch(() => false)) {
       await invoke('stop_recording', { discard: false }).catch((err) => flash(`${t.recordFailed}: ${err}`, 4000))
       return
@@ -328,12 +329,20 @@ export function useCapture(t: Strings) {
     try {
       regionHidByUs = await hideMainIfEnabled()
       await waitCaptureDelay()
-      if (what === 'screen') {
+      if (what === 'screen' || what === 'allScreens') {
         const monitors = await invoke<{ index: number; x: number; y: number; width: number; height: number; is_primary: boolean }[]>('get_monitors')
+        if (!monitors.length) throw new Error('No monitor found')
+        if (what === 'allScreens') {
+          // Bounding box of every screen (gaps between screens of different sizes record black).
+          const x = Math.min(...monitors.map((m) => m.x)), y = Math.min(...monitors.map((m) => m.y))
+          const r = Math.max(...monitors.map((m) => m.x + m.width)), b = Math.max(...monitors.map((m) => m.y + m.height))
+          await beginRecording({ x, y, w: r - x, h: b - y })
+          return
+        }
         const sel = useSettingsStore.getState().monitorSelection
-        const m = (sel.type === 'index' ? monitors.find((mo) => mo.index === sel.index) : undefined)
+        const wanted = monitor ?? (sel.type === 'index' ? sel.index : undefined)
+        const m = (wanted !== undefined ? monitors.find((mo) => mo.index === wanted) : undefined)
           ?? monitors.find((mo) => mo.is_primary) ?? monitors[0]
-        if (!m) throw new Error('No monitor found')
         await beginRecording({ x: m.x, y: m.y, w: m.width, h: m.height })
         return
       }

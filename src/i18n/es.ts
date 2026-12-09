@@ -445,6 +445,9 @@ const es: Strings = {
   recEncoderCpu: 'procesador (software)',
   recEncoderUnknown: 'No se pudo detectar el codificador (igual va a grabar).',
   recordWindowList: 'Una ventana (de la lista)…',
+  recordMonitor: 'Pantalla',
+  recordMonitorPrimary: 'principal',
+  recordAllScreens: 'Todas las pantallas',
   recordWindowPickerTitle: 'Elegí la ventana a grabar',
   windowMinimized: 'minimizada',
 }

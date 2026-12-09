@@ -82,7 +82,7 @@ Botón **Grabar** o `Ctrl + Shift + Impr Pant`. El botón pregunta qué grabar:
 
 | Opción | Detalle |
 |---|---|
-| **Pantalla completa** | El monitor elegido en la configuración |
+| **Pantalla completa** | Con varios monitores, el menú los lista: *Pantalla 1*, *Pantalla 2*… o *Todas las pantallas* juntas. Con uno solo, *Pantalla completa* |
 | **Una ventana…** | Hacés clic sobre la ventana |
 | **Una ventana (de la lista)…** | La elegís de una lista, incluidas las minimizadas; la app la trae al frente antes de grabar |
 | **Una selección…** | Arrastrás el área a grabar |

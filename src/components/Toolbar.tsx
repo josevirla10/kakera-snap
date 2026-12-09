@@ -68,6 +68,22 @@ export interface MenuItem {
   shortcut?: string
   onClick: () => void
   disabled?: boolean
+  /** Draw a divider line above this entry. */
+  separator?: boolean
+}
+
+interface MonitorInfo { index: number; width: number; height: number; x: number; y: number; is_primary: boolean }
+
+/** Monitors for the Record menu; re-read when the window regains focus (screens plugged in or out). */
+function useMonitors() {
+  const [monitors, setMonitors] = useState<MonitorInfo[]>([])
+  useEffect(() => {
+    const load = () => invoke<MonitorInfo[]>('get_monitors').then(setMonitors).catch(() => {})
+    load()
+    window.addEventListener('focus', load)
+    return () => window.removeEventListener('focus', load)
+  }, [])
+  return monitors
 }
 
 /** Toolbar button that opens a dropdown of related actions. */
@@ -103,16 +119,18 @@ function ToolbarMenu({ style, icon, label, items, disabled }: {
       {open && (
         <div className="toolbar-menu-list" role="menu" style={{ top: pos.top, left: pos.left }}>
           {items.map((it) => (
-            <button
-              key={it.label}
-              role="menuitem"
-              className="toolbar-menu-item"
-              disabled={it.disabled}
-              onClick={() => { setOpen(false); it.onClick() }}
-            >
-              <span>{it.label}</span>
-              {it.shortcut && <kbd>{it.shortcut}</kbd>}
-            </button>
+            <div key={it.label} style={{ display: 'contents' }}>
+              {it.separator && <div className="toolbar-menu-sep" role="separator" />}
+              <button
+                role="menuitem"
+                className="toolbar-menu-item"
+                disabled={it.disabled}
+                onClick={() => { setOpen(false); it.onClick() }}
+              >
+                <span>{it.label}</span>
+                {it.shortcut && <kbd>{it.shortcut}</kbd>}
+              </button>
+            </div>
           ))}
         </div>
       )}
@@ -129,7 +147,8 @@ export interface ToolbarActions {
   onCaptureWindow: () => void
   onCaptureScroll: () => void
   onRepeatRegion: () => void
-  onRecord: (what: 'screen' | 'window' | 'region' | 'windowList') => void
+  /** `monitor` = index of the screen to record with 'screen' (default: the one chosen in Settings). */
+  onRecord: (what: 'screen' | 'allScreens' | 'window' | 'region' | 'windowList', monitor?: number) => void
   isRecording: boolean
   onQuickSave: () => void
   onSaveAs: () => void
@@ -163,6 +182,7 @@ export function Toolbar({ actions: a, isCapturing, isSaving, hasScreenshot, stat
   const hotkeys = useSettingsStore((s) => s.hotkeys)
   const delay = useSettingsStore((s) => s.captureDelay)
   const setDelay = useSettingsStore((s) => s.setCaptureDelay)
+  const monitors = useMonitors()
 
   const withKey = (label: string, accel: string) => (accel ? `${label} (${formatAccelerator(accel, lang)})` : label)
   const nextDelay = DELAYS[(DELAYS.indexOf(delay) + 1) % DELAYS.length] ?? 0
@@ -194,8 +214,20 @@ export function Toolbar({ actions: a, isCapturing, isSaving, hasScreenshot, stat
         ) : (
           <ToolbarMenu style={style} icon={ICONS.record} label={t.recordStart} disabled={isCapturing}
             items={[
-              { label: t.recordScreen, onClick: () => a.onRecord('screen') },
-              { label: t.recordWindow, onClick: () => a.onRecord('window') },
+              ...(monitors.length > 1
+                ? [
+                    ...monitors.map((m) => ({
+                      label: `${t.recordMonitor} ${m.index + 1} (${m.width}×${m.height}${m.is_primary ? `, ${t.recordMonitorPrimary}` : ''})`,
+                      onClick: () => a.onRecord('screen', m.index),
+                    })),
+                    (() => {
+                      const x0 = Math.min(...monitors.map((m) => m.x)), y0 = Math.min(...monitors.map((m) => m.y))
+                      const x1 = Math.max(...monitors.map((m) => m.x + m.width)), y1 = Math.max(...monitors.map((m) => m.y + m.height))
+                      return { label: `${t.recordAllScreens} (${x1 - x0}×${y1 - y0})`, onClick: () => a.onRecord('allScreens') }
+                    })(),
+                  ]
+                : [{ label: t.recordScreen, onClick: () => a.onRecord('screen') }]),
+              { label: t.recordWindow, separator: true, onClick: () => a.onRecord('window') },
               { label: t.recordWindowList, onClick: () => a.onRecord('windowList') },
               { label: t.recordRegion, shortcut: formatAccelerator(hotkeys.record, lang) || undefined, onClick: () => a.onRecord('region') },
             ]} />

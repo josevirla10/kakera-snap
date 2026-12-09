@@ -448,6 +448,9 @@ export interface Strings {
   recEncoderCpu: string
   recEncoderUnknown: string
   recordWindowList: string
+  recordMonitor: string
+  recordMonitorPrimary: string
+  recordAllScreens: string
   recordWindowPickerTitle: string
   windowMinimized: string
 }
@@ -891,6 +894,9 @@ const en: Strings = {
   recEncoderCpu: 'processor (software)',
   recEncoderUnknown: 'Couldn\'t detect the encoder (it will still record).',
   recordWindowList: 'A window (from a list)…',
+  recordMonitor: 'Screen',
+  recordMonitorPrimary: 'main',
+  recordAllScreens: 'All screens',
   recordWindowPickerTitle: 'Choose the window to record',
   windowMinimized: 'minimized',
 }

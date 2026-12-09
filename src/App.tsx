@@ -505,7 +505,7 @@ function App() {
           onCaptureWindow: () => setShowWindowPicker(true),
           onCaptureScroll: captureScroll,
           onRepeatRegion: captureRepeatRegion,
-          onRecord: (what) => { if (what === 'windowList') setShowRecordWindowPicker(true); else startRecording(what) },
+          onRecord: (what, monitor) => { if (what === 'windowList') setShowRecordWindowPicker(true); else startRecording(what, monitor) },
           isRecording,
           onQuickSave: handleQuickSave,
           onSaveAs: handleSaveAs,
