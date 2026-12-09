@@ -1235,7 +1235,27 @@ async fn start_recording(
     drop(slot);
 
     // Frame just outside the area, control bar below it (or above / inside if no room).
-    let monitor = monitor_at(rect.x + rect.w as i32 / 2, rect.y + rect.h as i32 / 2)?;
+    let mut monitor = monitor_at(rect.x + rect.w as i32 / 2, rect.y + rect.h as i32 / 2)?;
+    let mon_rect = |m: &xcap::Monitor| {
+        (m.x().unwrap_or(0), m.y().unwrap_or(0), m.width().unwrap_or(1920) as i32, m.height().unwrap_or(1080) as i32)
+    };
+    let (ax, ay, aw, ah) = (rect.x, rect.y, rect.w as i32, rect.h as i32);
+    let overlap = |(mx, my, mw, mh): (i32, i32, i32, i32)| {
+        let (x0, y0) = (ax.max(mx), ay.max(my));
+        let (x1, y1) = ((ax + aw).min(mx + mw), (ay + ah).min(my + mh));
+        (x1 > x0 && y1 > y0).then_some((x0, y0, x1 - x0, y1 - y0))
+    };
+    // Area spanning several screens: keep the control bar on the main screen,
+    // centered on the part of the area there, not split across two screens.
+    let (mx0, my0, mw0, mh0) = mon_rect(&monitor);
+    if ax < mx0 || ay < my0 || ax + aw > mx0 + mw0 || ay + ah > my0 + mh0 {
+        if let Ok(p) = primary_monitor() {
+            if overlap(mon_rect(&p)).is_some() {
+                monitor = p;
+            }
+        }
+    }
+    let bar_area = overlap(mon_rect(&monitor)).unwrap_or((ax, ay, aw, ah));
     let scale = monitor.scale_factor().unwrap_or(1.0) as f64;
     let (my, mh) = (monitor.y().unwrap_or(0), monitor.height().unwrap_or(1080) as i32);
     let b = (3.0 * scale).round() as i32;
@@ -1249,14 +1269,15 @@ async fn start_recording(
     let reduced = encoder.as_ref().is_some_and(|e| e.reduced);
     let (cw, ch) = (((if reduced { 350.0 } else { 300.0 }) * scale) as u32, (46.0 * scale) as u32);
     let gap = (8.0 * scale) as i32;
-    let cx = rect.x + rect.w as i32 / 2 - cw as i32 / 2;
-    let below = rect.y + rect.h as i32 + gap;
+    let (bx, by, bw, bh) = bar_area;
+    let cx = bx + bw / 2 - cw as i32 / 2;
+    let below = by + bh + gap;
     let cy = if below + ch as i32 <= my + mh {
         below
-    } else if rect.y - gap - ch as i32 >= my {
-        rect.y - gap - ch as i32
+    } else if by - gap - ch as i32 >= my {
+        by - gap - ch as i32
     } else {
-        rect.y + rect.h as i32 - ch as i32 - gap
+        by + bh - ch as i32 - gap
     };
     let _ = open_capture_hidden_window(&app, "recorder", (cx, cy), (cw, ch), false);
     Ok(serde_json::json!({ "path": path.to_string_lossy(), "encoder": encoder }))
