@@ -17,12 +17,15 @@ Parte del ecosistema **Kakera Labs**.
 ![React](https://img.shields.io/badge/React-19-61dafb)
 ![Plataforma](https://img.shields.io/badge/plataforma-Windows-0078d4)
 
+**[⬇ Descargar la última versión](https://github.com/josevirla10/kakera-snap/releases/latest)**
+
 </div>
 
 ---
 
 ## Índice
 
+- [Descarga e instalación](#descarga-e-instalación)
 - [Captura](#captura)
 - [Grabación de pantalla](#grabación-de-pantalla)
 - [Fijar en pantalla](#fijar-en-pantalla)
@@ -42,6 +45,20 @@ Parte del ecosistema **Kakera Labs**.
 - [Problemas conocidos](#problemas-conocidos)
 
 ---
+
+## Descarga e instalación
+
+1. Entrá a **[Releases](https://github.com/josevirla10/kakera-snap/releases/latest)** y descargá `Kakera-Snap_<versión>_x64-setup.exe`.
+2. Ejecutalo. No pide permisos de administrador: se instala para tu usuario.
+   - También está el `.msi` (Windows Installer), pensado para instalar en todos los usuarios de la PC. Ese sí pide permisos de administrador.
+3. Kakera Snap queda en el menú Inicio y en la bandeja del sistema.
+
+**Requisitos:** Windows 10 u 11 de 64 bits. Usa WebView2, que ya viene con Windows 11. En Windows 10, si falta, el instalador lo descarga solo.
+
+> El instalador todavía no está firmado digitalmente, así que Windows SmartScreen puede mostrar un aviso. Hacé clic en *Más información → Ejecutar de todas formas*.
+
+**Actualizar:** instalá la versión nueva encima de la anterior. La configuración y el historial se conservan.
+**Desinstalar:** *Configuración de Windows → Aplicaciones → Kakera Snap → Desinstalar*.
 
 ## Captura
 
@@ -100,10 +117,10 @@ Botón **Grabar** o `Ctrl + Shift + Impr Pant`. El botón pregunta qué grabar:
 | **GIF animado** | Para clips cortos; sin sonido |
 
 - **Calidad:** baja, media, alta o máxima.
-- **Resolución:** 100 %, 75 %, 50 % o 33 % del área grabada.
+- **Tamaño del video:** 100 %, 75 %, 50 % o 33 % del área grabada.
 - **Cuadros por segundo:** 15, 24, 30 o 60 (MP4) y 5, 10, 15 o 20 (GIF).
 - **Aceleración por hardware:** usa el codificador de la placa NVIDIA, AMD o Intel cuando está disponible, y la configuración muestra cuál se usa. En MP4 la pantalla también se captura en la placa de video (DXGI Desktop Duplication), así que el procesador casi no trabaja. Si el área ocupa más de un monitor, o el monitor está rotado, se captura con GDI.
-- **Resolución:** se graba en la resolución real del área. Si supera lo que acepta el codificador (H.264: 4096 px por lado y unos 4K de superficie; H.265: 8192 px), se reduce sola manteniendo la proporción y la barra lo indica (↓1152p). Por ejemplo, dos monitores de 1440p juntos (5120×1440) quedan en 4096×1152 con H.264 y completos con H.265.
+- **Resolución máxima:** se graba en la resolución real del área. Si supera lo que acepta el codificador (H.264: 4096 px por lado y unos 4K de superficie; H.265: 8192 px), se reduce sola manteniendo la proporción y la barra lo indica (↓1152p). Por ejemplo, dos monitores de 1440p juntos (5120×1440) quedan en 4096×1152 con H.264 y completos con H.265.
 - Codifica con **Media Foundation**, que ya viene con Windows: no hace falta instalar nada.
 
 ### Sonido
