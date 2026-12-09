@@ -1,5 +1,7 @@
 #[cfg(windows)]
 mod native;
+#[cfg(windows)]
+mod gpu_capture;
 mod audio;
 mod pdf;
 mod recorder;
@@ -1243,7 +1245,9 @@ async fn start_recording(
         (rect.w + 2 * b as u32, rect.h + 2 * b as u32),
         true,
     );
-    let (cw, ch) = ((300.0 * scale) as u32, (46.0 * scale) as u32);
+    // Wider when it also shows the "resolution reduced" badge.
+    let reduced = encoder.as_ref().is_some_and(|e| e.reduced);
+    let (cw, ch) = (((if reduced { 350.0 } else { 300.0 }) * scale) as u32, (46.0 * scale) as u32);
     let gap = (8.0 * scale) as i32;
     let cx = rect.x + rect.w as i32 / 2 - cw as i32 / 2;
     let below = rect.y + rect.h as i32 + gap;

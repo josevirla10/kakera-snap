@@ -88,7 +88,7 @@ Botón **Grabar** o `Ctrl + Shift + Impr Pant`. El botón pregunta qué grabar:
 | **Una selección…** | Arrastrás el área a grabar |
 
 - Mientras graba aparecen un **marco rojo** alrededor del área y una **barra flotante** con el tiempo, pausar, detener y guardar, y descartar. Ninguno de los dos sale en el video.
-- La barra indica si el video se codifica en la **placa de video (GPU)** o en el **procesador (CPU)**.
+- La barra indica dónde se procesa el video: **GPU** (captura y codificación en la placa de video), **GPU+CPU** (codifica la placa, captura el procesador) o **CPU**. Pasá el mouse por encima para ver el detalle.
 - Se graba **el rectángulo de la pantalla**: si otra ventana se pone encima del área, sale en el video.
 
 ### Formatos y calidad
@@ -102,7 +102,8 @@ Botón **Grabar** o `Ctrl + Shift + Impr Pant`. El botón pregunta qué grabar:
 - **Calidad:** baja, media, alta o máxima.
 - **Resolución:** 100 %, 75 %, 50 % o 33 % del área grabada.
 - **Cuadros por segundo:** 15, 24, 30 o 60 (MP4) y 5, 10, 15 o 20 (GIF).
-- **Aceleración por hardware:** usa el codificador de la placa NVIDIA, AMD o Intel cuando está disponible, y la configuración muestra cuál se usa.
+- **Aceleración por hardware:** usa el codificador de la placa NVIDIA, AMD o Intel cuando está disponible, y la configuración muestra cuál se usa. En MP4 la pantalla también se captura en la placa de video (DXGI Desktop Duplication), así que el procesador casi no trabaja. Si el área ocupa más de un monitor, o el monitor está rotado, se captura con GDI.
+- **Resolución:** se graba en la resolución real del área. Si supera lo que acepta el codificador (H.264: 4096 px por lado y unos 4K de superficie; H.265: 8192 px), se reduce sola manteniendo la proporción y la barra lo indica (↓1152p). Por ejemplo, dos monitores de 1440p juntos (5120×1440) quedan en 4096×1152 con H.264 y completos con H.265.
 - Codifica con **Media Foundation**, que ya viene con Windows: no hace falta instalar nada.
 
 ### Sonido
@@ -377,7 +378,7 @@ Se cambian en *Configuración → Atajos*: tocás *Cambiar* y presionás la comb
 | **Interfaz** | React 19, TypeScript 5.8, Vite 7 |
 | **Lienzo** | Konva 9 + react-konva |
 | **Estado** | Zustand 5 (la configuración persiste en `localStorage`) |
-| **Rust** | `xcap` (captura), `arboard` (portapapeles), `image` (codificación y GIF), `fontdb` (fuentes del sistema), `windows` (GDI, DWM, OCR de Windows, Media Foundation para MP4, WASAPI para audio, scroll), plugins de Tauri `global-shortcut`, `dialog`, `autostart`, `notification` y `single-instance` |
+| **Rust** | `xcap` (captura), `arboard` (portapapeles), `image` (codificación y GIF), `fontdb` (fuentes del sistema), `windows` (GDI, DWM, Direct3D 11 y DXGI, OCR de Windows, Media Foundation para MP4, WASAPI para audio, scroll), plugins de Tauri `global-shortcut`, `dialog`, `autostart`, `notification` y `single-instance` |
 
 ### Requisitos
 
@@ -411,6 +412,9 @@ src-tauri/
                           traer ventanas al frente, ocultar ventanas de las capturas
   src/recorder.rs         Grabación: hilo de captura + hilo de codificación,
                           MP4 (H.264/H.265, Media Foundation) y GIF
+  src/gpu_capture.rs      Captura en la GPU para MP4: DXGI Desktop Duplication,
+                          recorte, puntero y conversión a NV12 con el procesador de
+                          video de D3D11; las texturas van directo al codificador
   src/audio.rs            Sonido del sistema y micrófono (WASAPI), mezcla y medidor
   src/pdf.rs              Escritor de PDF (una imagen por página)
   tauri.conf.json         Ventanas (principal y configuración)

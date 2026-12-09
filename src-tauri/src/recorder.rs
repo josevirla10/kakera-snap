@@ -1,8 +1,11 @@
 //! Screen recording of a desktop rectangle to MP4 (H.264 or H.265 via Windows
 //! Media Foundation, no extra install for H.264) or animated GIF.
 //!
-//! Two threads: one grabs frames on a steady clock (GDI, region only, scaled and
-//! with the cursor drawn in), the other encodes them. If the encoder falls
+//! Two threads: one grabs frames on a steady clock, the other encodes them. MP4
+//! with hardware acceleration captures on the graphics card (DXGI Desktop
+//! Duplication, see `gpu_capture.rs`) and hands NV12 textures to the encoder;
+//! GIF, or any case where that isn't possible, uses GDI (region only, scaled and
+//! with the cursor drawn in). If the encoder falls
 //! behind, frames are dropped rather than delaying the capture, and every frame
 //! keeps its real timestamp, so the video always plays in real time.
 
@@ -56,6 +59,40 @@ pub struct EncoderInfo {
     pub name: String,
     /// True for a graphics-card encoder, false for the CPU (software) one.
     pub hardware: bool,
+    /// Frames captured on the graphics card (DXGI) rather than with GDI.
+    #[serde(rename = "gpuCapture")]
+    pub gpu_capture: bool,
+    /// Size of the video produced.
+    pub width: u32,
+    pub height: u32,
+    /// True when the area was scaled down to fit the encoder's limits.
+    pub reduced: bool,
+}
+
+/// Largest frame the video encoders take for sure: H.264 4096 px per side and
+/// about 4K DCI in area (NVENC, Quick Sync, AMF and the Windows software encoder
+/// all handle it); H.265 8192 px per side, 8K in area. GIF has no limit.
+fn encoder_limits(format: Format) -> Option<(u32, u64)> {
+    match format {
+        Format::H264 => Some((4096, 4096 * 2160)),
+        Format::Hevc => Some((8192, 8192 * 4320)),
+        Format::Gif => None,
+    }
+}
+
+/// Scales (w, h) down, keeping the proportion, until it fits `format`'s limits.
+/// Returns the size and whether it had to shrink.
+fn fit_encoder(format: Format, w: u32, h: u32) -> (u32, u32, bool) {
+    let Some((side, area)) = encoder_limits(format) else { return (w, h, false) };
+    let k = (side as f64 / w as f64)
+        .min(side as f64 / h as f64)
+        .min((area as f64 / (w as f64 * h as f64)).sqrt());
+    if k >= 1.0 {
+        return (w, h, false);
+    }
+    let fw = (((w as f64 * k).floor() as u32) & !1).max(2);
+    let fh = (((h as f64 * k).floor() as u32) & !1).max(2);
+    (fw, fh, true)
 }
 
 /// What travels from the capture threads to the encoder thread.
@@ -65,6 +102,16 @@ enum Msg {
     Video(Vec<u8>, Duration),
     /// Interleaved 48 kHz stereo 16-bit samples and their start time.
     Audio(Vec<i16>, Duration),
+    /// NV12 frame already on the graphics card (GPU capture).
+    #[cfg(windows)]
+    Sample(crate::gpu_capture::SendCom<windows::Win32::Media::MediaFoundation::IMFSample>, Duration),
+}
+
+/// Where the capture thread gets its frames.
+#[cfg(windows)]
+enum Source {
+    Gpu(crate::gpu_capture::GpuCapture),
+    Gdi(crate::native::ScreenGrabber),
 }
 
 pub struct Area {
@@ -112,11 +159,14 @@ impl Recording {
                 ow &= !1;
                 oh &= !1;
             }
+            // Areas spanning several monitors can exceed what the encoder takes.
+            let (ow, oh, reduced) = fit_encoder(opts.format, ow, oh);
             let fps = opts.fps.clamp(1, 60);
             let (format, quality, cursor, hardware) = (opts.format, opts.quality, opts.cursor, opts.hardware);
             let audio_sources = if format == Format::Gif { Vec::new() } else { opts.audio };
             let with_audio = !audio_sources.is_empty();
             let src = (area.x, area.y, area.w as i32, area.h as i32);
+            let want_gpu = format != Format::Gif && hardware;
             // One timeline for video and audio: time since start, pauses excluded.
             let start = Instant::now();
 
@@ -127,11 +177,39 @@ impl Recording {
             // The encoder is opened on its own thread (COM objects stay there); the
             // result comes back so a bad setting (e.g. no HEVC codec) fails right away.
             let (ready_tx, ready_rx) = sync_channel::<Result<Option<EncoderInfo>, String>>(1);
+            // GPU capture handshake: the capture thread offers its device manager,
+            // the encoder answers whether it could take textures from it.
+            type Manager = crate::gpu_capture::SendCom<windows::Win32::Media::MediaFoundation::IMFDXGIDeviceManager>;
+            let (gpu_tx, gpu_rx) = sync_channel::<Option<Manager>>(1);
+            let (mode_tx, mode_rx) = sync_channel::<bool>(1);
 
             let (s, p, pt) = (stop.clone(), paused.clone(), paused_total.clone());
             let (vtx, vp) = (tx.clone(), video_pending.clone());
             let capture = std::thread::spawn(move || -> Result<Duration, String> {
-                let mut grabber = crate::native::ScreenGrabber::new(src, (ow as i32, oh as i32), cursor)?;
+                use windows::Win32::Media::MediaFoundation::{MFShutdown, MFStartup, MFSTARTUP_FULL};
+                let _mf = want_gpu.then(|| unsafe {
+                    let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
+                    let _ = MFStartup(0x0002_0070, MFSTARTUP_FULL);
+                    MfGuard
+                });
+                struct MfGuard;
+                impl Drop for MfGuard {
+                    fn drop(&mut self) { unsafe { let _ = MFShutdown(); } }
+                }
+                let mut gpu = None;
+                if want_gpu {
+                    match crate::gpu_capture::GpuCapture::new((src.0, src.1, src.2 as u32, src.3 as u32), (ow, oh), cursor) {
+                        Ok(g) => gpu = Some(g),
+                        Err(e) => eprintln!("[recorder] GPU capture unavailable, using GDI: {e}"),
+                    }
+                }
+                let _ = gpu_tx.send(gpu.as_ref().map(|g| crate::gpu_capture::SendCom(g.manager())));
+                // Encoder failed to open: it stops everything, nothing to capture.
+                let Ok(gpu_ok) = mode_rx.recv() else { return Ok(Duration::ZERO) };
+                let mut source = match gpu.filter(|_| gpu_ok) {
+                    Some(g) => Source::Gpu(g),
+                    None => Source::Gdi(crate::native::ScreenGrabber::new(src, (ow as i32, oh as i32), cursor)?),
+                };
                 let interval = Duration::from_secs_f64(1.0 / fps as f64);
                 let mut next = start;
                 while !s.load(Ordering::SeqCst) {
@@ -154,9 +232,15 @@ impl Recording {
                     if vp.load(Ordering::SeqCst) >= 4 {
                         continue; // encoder busy: drop this frame
                     }
-                    let frame = grabber.grab()?.to_vec();
+                    let msg = match &mut source {
+                        Source::Gdi(g) => Msg::Video(g.grab()?.to_vec(), t),
+                        Source::Gpu(g) => match g.grab()? {
+                            Some(sample) => Msg::Sample(crate::gpu_capture::SendCom(sample), t),
+                            None => continue, // every pooled frame is still with the encoder
+                        },
+                    };
                     vp.fetch_add(1, Ordering::SeqCst);
-                    if vtx.send(Msg::Video(frame, t)).is_err() {
+                    if vtx.send(msg).is_err() {
                         break;
                     }
                 }
@@ -178,7 +262,7 @@ impl Recording {
                 });
                 match aready_rx.recv() {
                     Ok(Ok(())) => Some(handle),
-                    Ok(Err(e)) => { stop.store(true, Ordering::SeqCst); let _ = capture.join(); let _ = handle.join(); return Err(e) }
+                    Ok(Err(e)) => { stop.store(true, Ordering::SeqCst); drop(mode_tx); let _ = capture.join(); let _ = handle.join(); return Err(e) }
                     Err(_) => return Err("audio thread crashed".into()),
                 }
             } else {
@@ -190,9 +274,34 @@ impl Recording {
             let s2 = stop.clone();
             let out = path.clone();
             let thread = std::thread::spawn(move || {
+                let manager = gpu_rx.recv().ok().flatten();
                 let opened: Result<Box<dyn Encoder>, String> = match format {
-                    Format::Gif => GifEncoder::new(&out, ow, oh).map(|e| Box::new(e) as Box<dyn Encoder>),
-                    f => Mp4Encoder::new(&out, ow, oh, fps, quality, f == Format::Hevc, with_audio, hardware).map(|e| Box::new(e) as Box<dyn Encoder>),
+                    Format::Gif => {
+                        let _ = mode_tx.send(false);
+                        GifEncoder::new(&out, ow, oh).map(|e| Box::new(e) as Box<dyn Encoder>)
+                    }
+                    f => {
+                        let hevc = f == Format::Hevc;
+                        // Textures from the GPU capture if the encoder accepts them, else plain frames.
+                        let gpu = manager.and_then(|m| {
+                            Mp4Encoder::new(&out, ow, oh, fps, quality, hevc, with_audio, hardware, Some(&m.0))
+                                .map_err(|e| eprintln!("[recorder] encoder refused GPU frames, using GDI: {e}"))
+                                .ok()
+                        });
+                        let gpu_ok = gpu.is_some();
+                        let r = match gpu {
+                            Some(e) => Ok(e),
+                            None => Mp4Encoder::new(&out, ow, oh, fps, quality, hevc, with_audio, hardware, None),
+                        };
+                        let _ = mode_tx.send(gpu_ok);
+                        r.map(|mut e| {
+                            if let Some(i) = &mut e.info {
+                                i.gpu_capture = gpu_ok;
+                                i.reduced = reduced;
+                            }
+                            Box::new(e) as Box<dyn Encoder>
+                        })
+                    }
                 };
                 let mut enc = match opened {
                     Ok(e) => { let _ = ready_tx.send(Ok(e.info())); e }
@@ -209,6 +318,7 @@ impl Recording {
                     let r = match msg {
                         Msg::Video(frame, t) => { video_pending.fetch_sub(1, Ordering::SeqCst); enc.push(frame, t) }
                         Msg::Audio(pcm, t) => enc.push_audio(pcm, t),
+                        Msg::Sample(sample, t) => { video_pending.fetch_sub(1, Ordering::SeqCst); enc.push_sample(sample.0, t) }
                     };
                     if let Err(e) = r {
                         result = Err(e);
@@ -273,6 +383,11 @@ impl Recording {
 trait Encoder {
     /// A BGRA frame (top-down rows) captured at `t` since the start of the recording.
     fn push(&mut self, bgra: Vec<u8>, t: Duration) -> Result<(), String>;
+    /// An NV12 frame already on the graphics card (MP4 with GPU capture only).
+    #[cfg(windows)]
+    fn push_sample(&mut self, _sample: windows::Win32::Media::MediaFoundation::IMFSample, _t: Duration) -> Result<(), String> {
+        Err("this format can't take GPU frames".into())
+    }
     /// 48 kHz stereo 16-bit samples starting at `t` (formats without sound ignore it).
     fn push_audio(&mut self, _pcm: Vec<i16>, _t: Duration) -> Result<(), String> {
         Ok(())
@@ -349,7 +464,12 @@ struct Mp4Encoder {
 
 #[cfg(windows)]
 impl Mp4Encoder {
-    fn new(path: &PathBuf, w: u32, h: u32, fps: u32, quality: f64, hevc: bool, audio: bool, hardware: bool) -> Result<Self, String> {
+    /// `d3d`: device manager of the GPU capture; frames then arrive as NV12 textures.
+    #[allow(clippy::too_many_arguments)]
+    fn new(
+        path: &PathBuf, w: u32, h: u32, fps: u32, quality: f64, hevc: bool, audio: bool, hardware: bool,
+        d3d: Option<&windows::Win32::Media::MediaFoundation::IMFDXGIDeviceManager>,
+    ) -> Result<Self, String> {
         use windows::core::HSTRING;
         use windows::Win32::Media::MediaFoundation::*;
         use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
@@ -358,7 +478,7 @@ impl Mp4Encoder {
         let size = ((w as u64) << 32) | h as u64;
         let rate = ((fps as u64) << 32) | 1;
         let par = (1u64 << 32) | 1;
-        let bitrate = ((w as f64 * h as f64 * fps as f64 * quality.clamp(0.02, 0.5)) as u32).clamp(500_000, 50_000_000);
+        let bitrate = ((w as f64 * h as f64 * fps as f64 * quality.clamp(0.02, 0.5)) as u32).clamp(500_000, 100_000_000);
 
         let mk = || -> windows::core::Result<(IMFSinkWriter, u32, Option<u32>)> {
             unsafe {
@@ -366,9 +486,12 @@ impl Mp4Encoder {
                 MFStartup(MF_VERSION, MFSTARTUP_FULL)?;
 
                 let mut attrs: Option<IMFAttributes> = None;
-                MFCreateAttributes(&mut attrs, 2)?;
+                MFCreateAttributes(&mut attrs, 3)?;
                 let attrs = attrs.unwrap();
                 attrs.SetUINT32(&MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, hardware as u32)?;
+                if let Some(m) = d3d {
+                    attrs.SetUnknown(&MF_SINK_WRITER_D3D_MANAGER, m)?;
+                }
                 // We pace frames ourselves; don't let the writer block us.
                 attrs.SetUINT32(&MF_SINK_WRITER_DISABLE_THROTTLING, 1)?;
                 let writer = MFCreateSinkWriterFromURL(&HSTRING::from(path.as_os_str()), None, &attrs)?;
@@ -383,15 +506,20 @@ impl Mp4Encoder {
                 out.SetUINT64(&MF_MT_PIXEL_ASPECT_RATIO, par)?;
                 let stream = writer.AddStream(&out)?;
 
-                let input = MFCreateMediaType()?;
-                input.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video)?;
-                input.SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_RGB32)?;
-                input.SetUINT32(&MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive.0 as u32)?;
-                input.SetUINT64(&MF_MT_FRAME_SIZE, size)?;
+                let input = if d3d.is_some() {
+                    crate::gpu_capture::nv12_type(w, h)?
+                } else {
+                    let input = MFCreateMediaType()?;
+                    input.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video)?;
+                    input.SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_RGB32)?;
+                    input.SetUINT32(&MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive.0 as u32)?;
+                    input.SetUINT64(&MF_MT_FRAME_SIZE, size)?;
+                    input.SetUINT64(&MF_MT_PIXEL_ASPECT_RATIO, par)?;
+                    // Positive stride = rows top to bottom (RGB defaults to bottom-up).
+                    input.SetUINT32(&MF_MT_DEFAULT_STRIDE, w * 4)?;
+                    input
+                };
                 input.SetUINT64(&MF_MT_FRAME_RATE, rate)?;
-                input.SetUINT64(&MF_MT_PIXEL_ASPECT_RATIO, par)?;
-                // Positive stride = rows top to bottom (RGB defaults to bottom-up).
-                input.SetUINT32(&MF_MT_DEFAULT_STRIDE, w * 4)?;
                 writer.SetInputMediaType(stream, &input, None)?;
 
                 // Sound: AAC 192 kbps from 48 kHz stereo 16-bit PCM.
@@ -430,8 +558,23 @@ impl Mp4Encoder {
                 format!("MP4: {msg}")
             }
         })?;
-        let info = encoder_info(&writer, stream, hevc);
+        let info = encoder_info(&writer, stream, hevc).map(|i| EncoderInfo { width: w, height: h, ..i });
         Ok(Self { writer, stream, audio_stream, info, len: w * h * 4, frame_dur: 10_000_000 / fps as i64, last_t: None })
+    }
+}
+
+#[cfg(windows)]
+impl Mp4Encoder {
+    /// `t` in 100 ns units, strictly increasing as Media Foundation requires.
+    fn timestamp(&mut self, t: Duration) -> i64 {
+        let mut t100 = (t.as_nanos() / 100) as i64;
+        if let Some(last) = self.last_t {
+            if t100 <= last {
+                t100 = last + 1;
+            }
+        }
+        self.last_t = Some(t100);
+        t100
     }
 }
 
@@ -463,7 +606,7 @@ fn encoder_info(writer: &windows::Win32::Media::MediaFoundation::IMFSinkWriter, 
                 s
             });
             let fallback = if hevc { "Microsoft H.265 (software)" } else { "Microsoft H.264 (software)" };
-            return Some(EncoderInfo { name: name.unwrap_or_else(|| fallback.into()), hardware });
+            return Some(EncoderInfo { name: name.unwrap_or_else(|| fallback.into()), hardware, gpu_capture: false, width: 0, height: 0, reduced: false });
         }
         None
     }
@@ -474,7 +617,7 @@ pub fn probe_encoder(hevc: bool, hardware: bool) -> Result<Option<EncoderInfo>, 
     #[cfg(windows)]
     {
         let path = std::env::temp_dir().join(format!("kakera-snap-probe-{}.mp4", std::process::id()));
-        let result = Mp4Encoder::new(&path, 640, 360, 30, 0.1, hevc, false, hardware).map(|e| e.info.clone());
+        let result = Mp4Encoder::new(&path, 640, 360, 30, 0.1, hevc, false, hardware, None).map(|e| e.info.clone());
         unsafe { let _ = windows::Win32::Media::MediaFoundation::MFShutdown(); }
         let _ = std::fs::remove_file(&path);
         result
@@ -492,15 +635,19 @@ impl Encoder for Mp4Encoder {
         self.info.clone()
     }
 
+    fn push_sample(&mut self, sample: windows::Win32::Media::MediaFoundation::IMFSample, t: Duration) -> Result<(), String> {
+        let t100 = self.timestamp(t);
+        unsafe {
+            sample.SetSampleTime(t100)
+                .and_then(|_| sample.SetSampleDuration(self.frame_dur))
+                .and_then(|_| self.writer.WriteSample(self.stream, &sample))
+                .map_err(|e| format!("MP4: {}", e.message()))
+        }
+    }
+
     fn push(&mut self, bgra: Vec<u8>, t: Duration) -> Result<(), String> {
         use windows::Win32::Media::MediaFoundation::*;
-        let mut t100 = (t.as_nanos() / 100) as i64;
-        if let Some(last) = self.last_t {
-            if t100 <= last {
-                t100 = last + 1; // timestamps must increase
-            }
-        }
-        self.last_t = Some(t100);
+        let t100 = self.timestamp(t);
         let len = self.len;
         let dur = self.frame_dur;
         let write = || -> windows::core::Result<()> {
@@ -572,3 +719,4 @@ impl Encoder for Mp4Encoder {
     fn push(&mut self, _: Vec<u8>, _: Duration) -> Result<(), String> { Ok(()) }
     fn finish(self: Box<Self>, _: Duration) -> Result<(), String> { Ok(()) }
 }
+

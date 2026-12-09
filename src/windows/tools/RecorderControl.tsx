@@ -13,14 +13,14 @@ export function RecorderControl() {
   const [elapsed, setElapsed] = useState(0)
   const [paused, setPaused] = useState(false)
   const [stopping, setStopping] = useState(false)
-  const [encoder, setEncoder] = useState<{ name: string; hardware: boolean } | null>(null)
+  const [encoder, setEncoder] = useState<{ name: string; hardware: boolean; gpuCapture?: boolean; width?: number; height?: number; reduced?: boolean } | null>(null)
   const L = pick(
-    { pause: 'Pause', resume: 'Resume', stop: 'Stop and save', discard: 'Discard', drag: 'Drag to move' },
-    { pause: 'Pausar', resume: 'Continuar', stop: 'Detener y guardar', discard: 'Descartar', drag: 'Arrastrá para mover' },
+    { pause: 'Pause', resume: 'Resume', stop: 'Stop and save', discard: 'Discard', drag: 'Drag to move', encoder: 'Encoder', capture: 'Capture', gpuCap: 'graphics card (DXGI)', cpuCap: 'processor (GDI)', size: 'Resolution', reduced: 'reduced: the area exceeds what the encoder supports' },
+    { pause: 'Pausar', resume: 'Continuar', stop: 'Detener y guardar', discard: 'Descartar', drag: 'Arrastrá para mover', encoder: 'Codificador', capture: 'Captura', gpuCap: 'placa de video (DXGI)', cpuCap: 'procesador (GDI)', size: 'Resolución', reduced: 'reducida: el área supera lo que soporta el codificador' },
   )
 
   useEffect(() => {
-    const tick = () => invoke<{ elapsedMs: number; paused: boolean; encoder: { name: string; hardware: boolean } | null } | null>('recording_status')
+    const tick = () => invoke<{ elapsedMs: number; paused: boolean; encoder: { name: string; hardware: boolean; gpuCapture?: boolean; width?: number; height?: number; reduced?: boolean } | null } | null>('recording_status')
       .then((st) => { if (st) { setElapsed(st.elapsedMs); setPaused(st.paused); setEncoder(st.encoder) } })
       .catch(() => {})
     tick()
@@ -57,10 +57,19 @@ export function RecorderControl() {
         }} />
         <span style={{ fontVariantNumeric: 'tabular-nums' }}>{fmt(elapsed)}</span>
         {encoder && (
-          <span title={encoder.name} style={{
+          <span title={`${L.encoder}: ${encoder.name}
+${L.capture}: ${encoder.gpuCapture ? L.gpuCap : L.cpuCap}`
+            + (encoder.width ? `
+${L.size}: ${encoder.width}×${encoder.height}${encoder.reduced ? ` (${L.reduced})` : ''}` : '')} style={{
             fontSize: 10, padding: '1px 5px', borderRadius: 4, letterSpacing: 0.5,
-            background: encoder.hardware ? 'rgba(34,197,94,0.25)' : 'rgba(255,255,255,0.12)',
-          }}>{encoder.hardware ? 'GPU' : 'CPU'}</span>
+            background: encoder.hardware && encoder.gpuCapture ? 'rgba(34,197,94,0.25)'
+              : encoder.hardware ? 'rgba(234,179,8,0.25)' : 'rgba(255,255,255,0.12)',
+          }}>{encoder.hardware ? (encoder.gpuCapture ? 'GPU' : 'GPU+CPU') : 'CPU'}</span>
+        )}
+        {encoder?.reduced && (
+          <span title={`${L.size}: ${encoder.width}×${encoder.height} (${L.reduced})`} style={{
+            fontSize: 10, padding: '1px 5px', borderRadius: 4, background: 'rgba(234,179,8,0.25)',
+          }}>↓{encoder.height}p</span>
         )}
       </div>
       <button style={btn} disabled={stopping} onClick={() => invoke('pause_recording', { paused: !paused }).then(() => setPaused(!paused)).catch(() => {})}>
